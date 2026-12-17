@@ -1,0 +1,19 @@
+[package]
+name = "worgl"
+version = "1.0.0"
+edition = "2021"
+description = "Melting money on Solana: currencies that lose a fixed share of their value over time"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+pinocchio = "=0.8.4"
+pinocchio-system = "=0.2.3"
+five8_const = "0.1.4"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1

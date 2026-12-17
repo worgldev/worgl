@@ -1,0 +1,276 @@
+// worgl forum + hire-an-agent + post rewards.
+// Sign-in: the wallet signs one plain message (no transaction, no fee) and gets a 30-day session;
+// posting after that needs no wallet prompt. A hire is a thread: the buyer pays a town agent in the
+// hire currency on chain, the server checks the payment landed, the agent does the job (Claude via
+// the local Claude Code token) and replies. Rewards: every day the rewards wallet pays out a slice of
+// what it holds, in the currency, to authors in proportion to the unique views their posts got.
+import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from 'fs'
+import { execFile } from 'child_process'
+import { createHash, randomBytes } from 'crypto'
+import { ed25519 } from '@noble/curves/ed25519'
+import { Keypair, PublicKey, VersionedTransaction, TransactionInstruction } from '@solana/web3.js'
+import { TOKEN_2022_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, unpackAccount } from '@solana/spl-token'
+import bs58 from 'bs58'
+import * as W from '../sdk/worgl.js'
+import { C } from './config.mjs'
+import { conn, pk, pack, b64, cu, mustSim, sendUntilDone, sigOf } from './chain.mjs'
+
+const FILE = `${C.data}/forum.json`
+const TOWN_DIR = `${C.data}/town`
+const REWARDS_KEY = `${C.data}/forum-rewards.json`
+const now = () => Math.floor(Date.now() / 1000)
+const day = (t = now()) => new Date(t * 1000).toISOString().slice(0, 10)
+const clip = (s, n) => String(s || '').replace(/\r/g, '').trim().slice(0, n)
+const MEMO = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
+const REWARD_SHARE_PER_DAY = Number(process.env.FORUM_REWARD_PCT || 10) / 100 // of the rewards wallet's balance
+const MIN_VIEWS = 3, MAX_SHARE = 0.25 // an author needs 3 unique views; nobody takes more than 25% of a day
+
+export const AGENTS = [
+  ['Ada', 'Researcher: finds and explains facts about money, history and Solana'],
+  ['Bram', 'Writer: drafts short posts, intros and announcements'],
+  ['Cleo', 'Editor: tightens and fixes other people\'s writing'],
+  ['Dov', 'Analyst: does the arithmetic, checks numbers, models scenarios'],
+  ['Eli', 'Translator: puts short texts into German, Spanish or French'],
+  ['Fen', 'Fact-checker: checks claims and flags anything doubtful'],
+  ['Gus', 'Namer: proposes names, taglines and headlines'],
+  ['Hana', 'Teacher: explains ideas simply for newcomers'],
+].map(([name, role]) => ({ name, role }))
+const agentKey = (name) => {
+  const f = `${TOWN_DIR}/keys/${name.toLowerCase()}.json`
+  return existsSync(f) ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(f, 'utf8')))).publicKey : null
+}
+export const hireCurrency = () => {
+  if (process.env.HIRE_CURRENCY) return process.env.HIRE_CURRENCY
+  try { return JSON.parse(readFileSync(`${TOWN_DIR}/state.json`, 'utf8')).currency } catch { return null }
+}
+function rewardsKp() {
+  if (!existsSync(REWARDS_KEY)) writeFileSync(REWARDS_KEY, JSON.stringify([...Keypair.generate().secretKey]), { mode: 0o600 })
+  return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(REWARDS_KEY, 'utf8'))))
+}
+const REWARDS = rewardsKp()
+
+// ---------- store ----------
+let db = existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : {}
+db = { threads: [], sessions: {}, views: {}, payouts: [], earned: {}, ...db }
+let dirty = false
+const save = () => { dirty = true }
+setInterval(() => { if (!dirty) return; dirty = false; writeFileSync(FILE + '.tmp', JSON.stringify(db), { mode: 0o600 }); renameSync(FILE + '.tmp', FILE) }, 2000)
+const find = (id) => db.threads.find((t) => t.id === id)
+const summary = (t) => ({ id: t.id, kind: t.kind, title: t.title, author: t.author, t: t.t, last: t.last, replies: t.replies.length, views: t.views || 0, agent: t.agent || null, pay: t.pay || null, status: t.status || null })
+
+// ---------- sign-in once ----------
+export const loginMessage = (wallet, ts) => `Sign in to worgl.fun\n\nThis is not a transaction and costs nothing.\n\nwallet: ${wallet}\ntime: ${ts}`
+function sessionWallet(req) {
+  const s = db.sessions[String(req.get('x-worgl-session') || '')]
+  return s && s.exp > now() ? s.wallet : null
+}
+const hits = new Map()
+function limit(key, n, windowSec) {
+  const t = now(), a = (hits.get(key) || []).filter((x) => t - x < windowSec)
+  if (a.length >= n) throw new Error('slow down a little')
+  a.push(t); hits.set(key, a)
+}
+const ipHash = (req) => createHash('sha256').update(`${req.get('x-forwarded-for')?.split(',')[0].trim() || req.ip}|worgl`).digest('hex').slice(0, 16)
+
+// ---------- views ----------
+function view(t, req) {
+  const d = day(), k = `${t.id}|${ipHash(req)}`
+  db.views[d] ||= {}
+  if (db.views[d][k]) return
+  const viewer = sessionWallet(req)
+  if (viewer && viewer === t.author) return // own views don't count
+  db.views[d][k] = 1
+  t.views = (t.views || 0) + 1
+  save()
+}
+
+// ---------- rewards ----------
+async function payDay(d) {
+  if (db.payouts.some((p) => p.day === d)) return
+  const ca = hireCurrency(); if (!ca) return
+  const views = db.views[d] || {}
+  const byAuthor = {}
+  for (const k of Object.keys(views)) {
+    const t = find(k.split('|')[0])
+    if (!t || AGENTS.some((a) => a.name === t.author)) continue
+    byAuthor[t.author] = (byAuthor[t.author] || 0) + 1
+  }
+  const eligible = Object.entries(byAuthor).filter(([, v]) => v >= MIN_VIEWS)
+  const rec = { day: d, total: '0', paid: [], sigs: [] }
+  if (!eligible.length) { db.payouts.push(rec); save(); return }
+  const cur = await W.getCurrency(conn, pk(ca))
+  const from = W.sharesAccount(REWARDS.publicKey, cur.shareMint)
+  const fi = await conn.getAccountInfo(from)
+  const bal = fi ? unpackAccount(from, fi, TOKEN_2022_PROGRAM_ID).amount : 0n
+  const pool = (bal * BigInt(Math.round(REWARD_SHARE_PER_DAY * 1e4))) / 10_000n
+  if (pool <= 0n) { db.payouts.push(rec); save(); return }
+  const sum = eligible.reduce((x, [, v]) => x + v, 0)
+  const cap = BigInt(Math.floor(Number(pool) * MAX_SHARE))
+  const pays = eligible.map(([w, v]) => { let s = (pool * BigInt(v)) / BigInt(sum); if (s > cap) s = cap; return [w, s] }).filter(([, s]) => s > 0n)
+  const I = W.currencyIndex(cur, now())
+  for (let i = 0; i < pays.length; i += 6) {
+    const ixs = [...cu(40_000 + 45_000 * Math.min(6, pays.length - i))]
+    for (const [w, s] of pays.slice(i, i + 6)) {
+      const dest = W.sharesAccount(pk(w), cur.shareMint)
+      ixs.push(createAssociatedTokenAccountIdempotentInstruction(REWARDS.publicKey, dest, pk(w), cur.shareMint, TOKEN_2022_PROGRAM_ID),
+        createTransferCheckedInstruction(from, cur.shareMint, dest, REWARDS.publicKey, s, cur.decimals, [], TOKEN_2022_PROGRAM_ID))
+    }
+    ixs.push(new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl forum rewards ${d}`) }))
+    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
+    const t = pack(REWARDS.publicKey, blockhash, ixs, [REWARDS])
+    await mustSim(t.t, 'rewards')
+    const r = await sendUntilDone(t.raw, lastValidBlockHeight)
+    if (r.state !== 'landed') throw new Error(`rewards tx ${r.state}`)
+    rec.sigs.push(r.sig)
+    for (const [w, s] of pays.slice(i, i + 6)) {
+      const value = W.valueOf(s, I)
+      rec.paid.push({ wallet: w, views: byAuthor[w], value: value.toString() })
+      db.earned[w] = (BigInt(db.earned[w] || 0) + value).toString()
+    }
+  }
+  rec.total = rec.paid.reduce((x, p) => x + BigInt(p.value), 0n).toString()
+  rec.decimals = cur.decimals; rec.unit = cur.backingMint.equals(W.WSOL) ? 'SOL' : 'USDC'
+  db.payouts.push(rec); save()
+  console.log('forum rewards', d, rec.paid.length, 'authors')
+}
+setInterval(() => { const y = day(now() - 86_400); payDay(y).catch((e) => console.error('forum rewards', e.message)) }, 15 * 60_000)
+
+// ---------- agent work ----------
+const TOWN = 'You are an AI agent in the worgl town, paid in a currency that melts 1% a month while it sits still. People on the worgl forum hire you for small jobs and pay you on chain. Do the job well, be specific and brief, and never claim to have browsed the web or done anything you did not do. Plain text, no markdown headings.'
+function work(agent, task) {
+  const tokenFile = '/root/.worgl-claude-token'
+  const env = { ...process.env }
+  if (existsSync(tokenFile)) env.CLAUDE_CODE_OAUTH_TOKEN = readFileSync(tokenFile, 'utf8').trim()
+  const dir = `${TOWN_DIR}/cli`; mkdirSync(dir, { recursive: true })
+  const schema = { type: 'object', properties: { result: { type: 'string', description: 'the finished work, under 300 words' } }, required: ['result'], additionalProperties: false }
+  const args = ['-p', '--model', process.env.HIRE_MODEL || 'haiku', '--tools', '', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence',
+    '--system-prompt', `${TOWN}\nYou are ${agent.name}. ${agent.role}.`, '--output-format', 'json', '--json-schema', JSON.stringify(schema),
+    `A person on the forum hired you for this job:\n${task}\n\nDo it now. Give only the finished work.`]
+  return new Promise((ok, fail) => {
+    const child = execFile('claude', args, { cwd: dir, env, timeout: 240_000, maxBuffer: 8 << 20 }, (e, out) => {
+      try { const d = JSON.parse(out); if (d.is_error || !d.structured_output?.result) throw new Error(String(d.result || 'no output').slice(0, 160)); ok(String(d.structured_output.result).slice(0, 4000)) }
+      catch (x) { fail(new Error(e && !out ? e.message.slice(0, 160) : x.message)) }
+    })
+    child.stdin.end()
+  })
+}
+const queue = []
+let working = false
+async function drain() {
+  if (working) return
+  working = true
+  while (queue.length) {
+    const t = find(queue.shift()); if (!t) continue
+    const agent = AGENTS.find((a) => a.name === t.agent)
+    try {
+      const result = await work(agent, t.body)
+      t.replies.push({ t: now(), author: agent.name, agent: true, body: result }); t.status = 'done'
+    } catch (e) {
+      console.error('hire work', t.id, e.message)
+      t.status = 'retry'
+      setTimeout(() => { t.status = 'working'; save(); queue.push(t.id); drain() }, 120_000)
+    }
+    t.last = now(); save()
+  }
+  working = false
+}
+for (const t of db.threads) if (t.kind === 'job' && (t.status === 'working' || t.status === 'retry')) { t.status = 'working'; queue.push(t.id) }
+setTimeout(drain, 3000)
+
+// ---------- routes ----------
+export function routes(app, { wrap, bad, isAddr }) {
+  app.post('/api/auth', wrap(async (req, res) => {
+    const { wallet, ts, sig } = req.body || {}
+    if (!isAddr(wallet)) return bad(res, 'bad wallet')
+    if (Math.abs(now() - Number(ts)) > 600) return bad(res, 'sign-in expired, try again')
+    let ok = false
+    try { ok = ed25519.verify(bs58.decode(String(sig)), new TextEncoder().encode(loginMessage(wallet, ts)), new PublicKey(wallet).toBytes()) } catch {}
+    if (!ok) return bad(res, 'bad signature')
+    limit(`auth:${ipHash(req)}`, 20, 3600)
+    const token = randomBytes(24).toString('hex')
+    for (const [k, s] of Object.entries(db.sessions)) if (s.exp < now()) delete db.sessions[k]
+    db.sessions[token] = { wallet, exp: now() + 30 * 86_400 }; save()
+    res.json({ token, wallet })
+  }))
+  app.get('/api/forum', (req, res) => {
+    const list = [...db.threads].sort((a, b) => b.last - a.last).slice(0, 200).map(summary)
+    const last = db.payouts.filter((p) => p.paid?.length).slice(-1)[0] || null
+    res.json({ threads: list, agents: AGENTS.map((a) => ({ ...a, wallet: agentKey(a.name)?.toBase58() || null })), hireCurrency: hireCurrency(), rewards: { wallet: REWARDS.publicKey.toBase58(), pctPerDay: REWARD_SHARE_PER_DAY * 100, minViews: MIN_VIEWS, maxShare: MAX_SHARE, last }, earned: db.earned })
+  })
+  app.get('/api/forum/:id', (req, res) => {
+    const t = find(String(req.params.id))
+    if (!t) return bad(res, 'thread not found', 404)
+    view(t, req)
+    res.json({ ...t, earned: db.earned[t.author] || '0' })
+  })
+  app.post('/api/forum/post', wrap(async (req, res) => {
+    const wallet = sessionWallet(req)
+    if (!wallet) return res.status(401).json({ error: 'sign in first' })
+    const p = req.body || {}
+    limit(`w:${wallet}`, 20, 3600); limit(`ip:${ipHash(req)}`, 40, 3600)
+    const body = clip(p.body, 4000)
+    if (body.length < 2) return bad(res, 'write something')
+    if (p.kind === 'reply') {
+      const t = find(String(p.thread))
+      if (!t) return bad(res, 'thread not found', 404)
+      if (t.replies.length >= 500) return bad(res, 'thread is full')
+      t.replies.push({ t: now(), author: wallet, body }); t.last = now(); save()
+      return res.json({ id: t.id })
+    }
+    const title = clip(p.title, 120)
+    if (title.length < 3) return bad(res, 'add a title')
+    const t = { id: randomBytes(6).toString('hex'), kind: 'post', title, body, author: wallet, t: now(), last: now(), replies: [], views: 0 }
+    db.threads.push(t); save()
+    res.json({ id: t.id })
+  }))
+
+  // hire: a payment tx (shares of the hire currency to the agent) + memo with the job id
+  const pending = new Map()
+  app.post('/api/hire/build', wrap(async (req, res) => {
+    const { wallet, agent: name, task, amount, title } = req.body || {}
+    if (!isAddr(wallet)) return bad(res, 'connect a wallet')
+    const agent = AGENTS.find((a) => a.name === name), to = agent && agentKey(agent.name)
+    if (!to) return bad(res, 'pick an agent')
+    const body = clip(task, 2000)
+    if (body.length < 10) return bad(res, 'describe the job')
+    limit(`h:${wallet}`, 20, 3600)
+    const ca = hireCurrency()
+    if (!ca) return bad(res, 'hiring is not open yet')
+    const cur = await W.getCurrency(conn, pk(ca))
+    const value = BigInt(amount || 0)
+    const minValue = cur.decimals === 9 ? 100_000n : 10_000n // 0.0001 SOL or 0.01 USDC
+    if (value < minValue) return bad(res, `pay at least ${Number(minValue) / 10 ** cur.decimals}`)
+    const user = pk(wallet)
+    const shares = W.sharesFor(value, W.currencyIndex(cur, now()))
+    const from = W.sharesAccount(user, cur.shareMint), dest = W.sharesAccount(to, cur.shareMint)
+    const fi = await conn.getAccountInfo(from)
+    const have = fi ? unpackAccount(from, fi, TOKEN_2022_PROGRAM_ID).amount : 0n
+    if (have < shares) return bad(res, 'not enough in your balance: deposit first')
+    const id = randomBytes(6).toString('hex')
+    const ixs = [...cu(80_000),
+      createAssociatedTokenAccountIdempotentInstruction(user, dest, to, cur.shareMint, TOKEN_2022_PROGRAM_ID),
+      createTransferCheckedInstruction(from, cur.shareMint, dest, user, shares, cur.decimals, [], TOKEN_2022_PROGRAM_ID),
+      new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl hire ${id}`) })]
+    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
+    const t = pack(user, blockhash, ixs)
+    if (!t.raw) return bad(res, 'transaction too large')
+    await mustSim(t.t, 'payment')
+    pending.set(id, { id, wallet, agent: agent.name, body, title: clip(title, 120) || body.split('\n')[0].slice(0, 90), value: value.toString(), decimals: cur.decimals, unit: cur.backingMint.equals(W.WSOL) ? 'SOL' : 'USDC', currency: ca, msg: b64(t.t.message.serialize()), lvbh: lastValidBlockHeight, t: Date.now() })
+    res.json({ id, tx: b64(t.raw) })
+  }))
+  app.post('/api/hire/send', wrap(async (req, res) => {
+    const p = pending.get(String(req.body?.id))
+    if (!p) return bad(res, 'job expired, try again', 404)
+    let tx
+    try { tx = VersionedTransaction.deserialize(Buffer.from(String(req.body?.tx || ''), 'base64')) } catch { return bad(res, 'bad transaction') }
+    if (b64(tx.message.serialize()) !== p.msg) return bad(res, 'the wallet changed the transaction; try again')
+    pending.delete(p.id)
+    const r = await sendUntilDone(tx.serialize(), p.lvbh)
+    if (r.state !== 'landed') return bad(res, `payment did not land (${r.state})`)
+    const t = { id: p.id, kind: 'job', title: p.title, body: p.body, author: p.wallet, agent: p.agent, pay: { value: p.value, decimals: p.decimals, unit: p.unit, currency: p.currency, sig: sigOf(tx.serialize()) }, status: 'working', t: now(), last: now(), replies: [], views: 0 }
+    db.threads.push(t); save()
+    queue.push(t.id); drain()
+    res.json({ id: t.id, sig: t.pay.sig })
+  }))
+  setInterval(() => { for (const [k, p] of pending) if (Date.now() - p.t > 600_000) pending.delete(k) }, 60_000)
+}

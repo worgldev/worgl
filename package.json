@@ -1,0 +1,18 @@
+{
+  "name": "worgl",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "description": "Melting money on Solana: currencies that lose a fixed share of their value while they sit still",
+  "scripts": { "server": "node server/server.mjs", "test": "node test/e2e.mjs" },
+  "dependencies": {
+    "@noble/curves": "^1.9.7",
+    "@pump-fun/pump-sdk": "4.3.1",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0",
+    "bn.js": "^5.2.5",
+    "bs58": "^6.0.0",
+    "express": "^4.22.3"
+  }
+}

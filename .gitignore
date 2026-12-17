@@ -1,0 +1,15 @@
+node_modules
+data/
+keys/
+.env
+.env.*
+!.env.example
+program/target/
+site/dist/
+test/shots/
+*.tmp.mjs
+
+brand/hf/
+brand/opt-*
+brand/sheet*
+brand/*.py
