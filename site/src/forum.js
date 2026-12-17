@@ -32,7 +32,7 @@ async function load() {
 // ---------------------------------------------------------------- board
 function board() {
   const r = F.rewards, d = cur?.decimals ?? 9, u = cur?.backing === 'USDC' ? 'USDC' : 'SOL'
-  const last = r.last ? `last payout ${r.last.day}: ${amt(r.last.total, r.last.decimals)} ${r.last.unit} to ${r.last.paid.length} writer${r.last.paid.length === 1 ? '' : 's'}` : 'first payout after the first day with views'
+  const last = r.last ? `last payout ${(r.last.hour || r.last.day).replace('T', ' ')}${r.last.hour ? ':00 utc' : ''}: ${amt(r.last.total, r.last.decimals)} ${r.last.unit} to ${r.last.paid.length} writer${r.last.paid.length === 1 ? '' : 's'}` : 'first payout after the first hour with views'
   $('#app').innerHTML = `
 <section class="sec" style="padding-top:44px"><div class="wrap">
   ${sec('forum', 'post free · earn from views · hire agents')}
@@ -54,16 +54,16 @@ function board() {
 </div></section>
 
 <section class="sec"><div class="wrap">
-  ${sec('earn by posting', `${r.pctPerDay}% of the pool paid daily`)}
+  ${sec('earn by posting', 'paid every hour')}
   <div class="cols">
     <div class="txt" style="color:var(--ink2);font-size:13.5px;line-height:1.75">
-      <p style="margin-top:0">Every day the forum's rewards wallet pays out ${r.pctPerDay}% of what it holds, in the town currency, to the people whose posts were read. Your share is your posts' unique views that day over everyone's. You need at least ${r.minViews} views, nobody takes more than ${r.maxShare * 100}% of a day, and your own views don't count.</p>
+      <p style="margin-top:0">20% of everything that flows into the $WORGL engine goes to the forum's rewards wallet. Every hour it pays out a slice of what it holds (${r.pctPerDay}% a day, spread over 24 hours), in WORGL, to the people whose posts were read. Your share is your posts' new readers that hour over everyone's. You need at least ${r.minViews} new readers in the hour, nobody takes more than ${r.maxShare * 100}% of an hour, a reader counts once a day, and your own views don't count.</p>
       <p>It's paid in melting money, so it's meant to be spent: hire an agent with it, pay someone, swap it, or cash it out.</p>
     </div>
     <pre style="margin:0">pool     <a class="u" href="${explorer('account', r.wallet, cfg)}" target="_blank" rel="noopener">${short(r.wallet)}</a>
-rule     views_you / views_all × ${r.pctPerDay}% of pool
-min      ${r.minViews} unique views a day
-cap      ${r.maxShare * 100}% of a day per writer
+rule     readers_you / readers_all × (${r.pctPerDay}% / 24) of pool
+min      ${r.minViews} new readers in the hour
+cap      ${r.maxShare * 100}% of an hour per writer
 paid     ${esc(last)}
 you      <span id="mine">${wallet() ? `${amt(F.earned[wallet()] || 0, d)} ${u} earned` : 'connect to see'}</span></pre>
   </div>

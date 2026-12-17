@@ -2,7 +2,7 @@
 // Sign-in: the wallet signs one plain message (no transaction, no fee) and gets a 30-day session;
 // posting after that needs no wallet prompt. A hire is a thread: the buyer pays a town agent in the
 // hire currency on chain, the server checks the payment landed, the agent does the job (Claude via
-// the local Claude Code token) and replies. Rewards: every day the rewards wallet pays out a slice of
+// the local Claude Code token) and replies. Rewards: every hour the rewards wallet pays out a slice of
 // what it holds, in the currency, to authors in proportion to the unique views their posts got.
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from 'fs'
 import { execFile } from 'child_process'
@@ -20,11 +20,12 @@ const TOWN_DIR = `${C.data}/town`
 const REWARDS_KEY = `${C.data}/forum-rewards.json`
 const now = () => Math.floor(Date.now() / 1000)
 const day = (t = now()) => new Date(t * 1000).toISOString().slice(0, 10)
+const hour = (t = now()) => new Date(t * 1000).toISOString().slice(0, 13) // 2026-12-18T00
 const clip = (s, n) => String(s || '').replace(/\r/g, '').trim().slice(0, n)
 const MEMO = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
 const REWARD_SHARE_PER_DAY = Number(process.env.FORUM_REWARD_PCT || 10) / 100 // of the rewards wallet's balance
 const NO_REWARD = new Set((E.FORUM_NO_REWARD || '5ALyYGSex3hDeWPWNSs4HzanaSMhvkqu6HHAvXzq5rmX').split(',').filter(Boolean))
-const MIN_VIEWS = 3, MAX_SHARE = 0.25 // an author needs 3 unique views; nobody takes more than 25% of a day
+const MIN_VIEWS = 2, MAX_SHARE = 0.25 // an author needs 2 new unique views in the hour; nobody takes more than 25% of an hour
 
 export const AGENTS = [
   ['Ada', 'Researcher: finds and explains facts about money, history and Solana'],
@@ -52,7 +53,7 @@ const REWARDS = rewardsKp()
 
 // ---------- store ----------
 let db = existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : {}
-db = { threads: [], sessions: {}, views: {}, payouts: [], earned: {}, ...db }
+db = { threads: [], sessions: {}, views: {}, hviews: {}, payouts: [], earned: {}, ...db }
 let dirty = false
 const save = () => { dirty = true }
 setInterval(() => { if (!dirty) return; dirty = false; writeFileSync(FILE + '.tmp', JSON.stringify(db), { mode: 0o600 }); renameSync(FILE + '.tmp', FILE) }, 2000)
@@ -81,15 +82,16 @@ function view(t, req) {
   const viewer = sessionWallet(req)
   if (viewer && viewer === t.author) return // own views don't count
   db.views[d][k] = 1
+  const h = hour(); (db.hviews[h] ||= {})[k] = 1 // a reader counts once a day, in the hour they first read it
   t.views = (t.views || 0) + 1
   save()
 }
 
 // ---------- rewards ----------
-async function payDay(d) {
-  if (db.payouts.some((p) => p.day === d)) return
+async function payHour(h) {
+  if (db.payouts.some((p) => p.hour === h)) return
   const ca = hireCurrency(); if (!ca) return
-  const views = db.views[d] || {}
+  const views = db.hviews[h] || {}
   const byAuthor = {}
   for (const k of Object.keys(views)) {
     const t = find(k.split('|')[0])
@@ -97,13 +99,13 @@ async function payDay(d) {
     byAuthor[t.author] = (byAuthor[t.author] || 0) + 1
   }
   const eligible = Object.entries(byAuthor).filter(([, v]) => v >= MIN_VIEWS)
-  const rec = { day: d, total: '0', paid: [], sigs: [] }
+  const rec = { hour: h, day: h.slice(0, 10), total: '0', paid: [], sigs: [] }
   if (!eligible.length) { db.payouts.push(rec); save(); return }
   const cur = await W.getCurrency(conn, pk(ca))
   const from = W.sharesAccount(REWARDS.publicKey, cur.shareMint)
   const fi = await conn.getAccountInfo(from)
   const bal = fi ? unpackAccount(from, fi, TOKEN_2022_PROGRAM_ID).amount : 0n
-  const pool = (bal * BigInt(Math.round(REWARD_SHARE_PER_DAY * 1e4))) / 10_000n
+  const pool = (bal * BigInt(Math.round(REWARD_SHARE_PER_DAY * 1e6))) / 24_000_000n // the daily share, spread over 24 hours
   if (pool <= 0n) { db.payouts.push(rec); save(); return }
   const sum = eligible.reduce((x, [, v]) => x + v, 0)
   const cap = BigInt(Math.floor(Number(pool) * MAX_SHARE))
@@ -116,7 +118,7 @@ async function payDay(d) {
       ixs.push(createAssociatedTokenAccountIdempotentInstruction(REWARDS.publicKey, dest, pk(w), cur.shareMint, TOKEN_2022_PROGRAM_ID),
         createTransferCheckedInstruction(from, cur.shareMint, dest, REWARDS.publicKey, s, cur.decimals, [], TOKEN_2022_PROGRAM_ID))
     }
-    ixs.push(new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl forum rewards ${d}`) }))
+    ixs.push(new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl forum rewards ${h}`) }))
     const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
     const t = pack(REWARDS.publicKey, blockhash, ixs, [REWARDS])
     await mustSim(t.t, 'rewards')
@@ -132,9 +134,10 @@ async function payDay(d) {
   rec.total = rec.paid.reduce((x, p) => x + BigInt(p.value), 0n).toString()
   rec.decimals = cur.decimals; rec.unit = cur.backingMint.equals(W.WSOL) ? 'SOL' : 'USDC'
   db.payouts.push(rec); save()
-  console.log('forum rewards', d, rec.paid.length, 'authors')
+  console.log('forum rewards', h, rec.paid.length, 'authors')
+  db.payouts = db.payouts.filter((p) => p.paid?.length || p.hour === h).slice(-500)
 }
-setInterval(() => { const y = day(now() - 86_400); payDay(y).catch((e) => console.error('forum rewards', e.message)) }, 15 * 60_000)
+setInterval(() => { const prev = hour(now() - 3600); payHour(prev).catch((e) => console.error('forum rewards', e.message)) }, 5 * 60_000)
 
 // ---------- agent work ----------
 const TOWN = 'You are an AI agent in the worgl town, paid in a currency that melts 1% a month while it sits still. People on the worgl forum hire you for small jobs and pay you on chain. Do the job well, be specific and brief, and never claim to have browsed the web or done anything you did not do. Plain text, no markdown headings.'
