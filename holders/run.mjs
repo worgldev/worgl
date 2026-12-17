@@ -21,7 +21,7 @@ const DIR = `${C.data}/holders`; mkdirSync(DIR, { recursive: true })
 const KEY = `${C.data}/holders-engine.json`, FILE = `${DIR}/state.json`, PUB = `${DIR}/public.json`, HALT = `${DIR}/HALT`
 const COIN = E.HOLDERS_COIN, CURRENCY = E.HOLDERS_CURRENCY
 const CYCLE = Number(E.HOLDERS_CYCLE_SEC || 3600)
-const FORUM_PCT = BigInt(E.HOLDERS_FORUM_PCT ?? 20), TREASURY_PCT = BigInt(E.HOLDERS_TREASURY_PCT ?? 10) // holders get the rest (70)
+const FORUM_PCT = BigInt(E.HOLDERS_FORUM_PCT ?? 20), TREASURY_PCT = BigInt(E.HOLDERS_TREASURY_PCT ?? 10), FEES_TREASURY_PCT = BigInt(E.HOLDERS_FEES_TREASURY_PCT ?? 0) // set = TREASURY_PCT when the coin sends 100% of fees here // holders get the rest (70)
 const MIN_HOLD = BigInt(E.HOLDERS_MIN_TOKENS || 200_000) // whole coins
 const RESERVE = Number(E.HOLDERS_RESERVE_LAMPORTS || 30_000_000) // kept for fees + new accounts
 const PAY_MIN_NEW = BigInt(E.HOLDERS_PAY_MIN_NEW || 5_000_000) // lamports of value, first payment (opens an account)
@@ -106,7 +106,7 @@ async function deposit(cur) {
   const tb = W.backingAccount(W.TREASURY, W.WSOL)
   const sol = await conn.getBalance(u), melt = await tokBal(bk, TOKEN_PROGRAM_ID) // collect pays melt as wSOL
   const fees = BigInt(Math.max(0, sol - RESERVE)) // native SOL above the reserve = coin fees
-  const toTreasury = (melt * TREASURY_PCT) / 100n
+  const toTreasury = (melt * TREASURY_PCT) / 100n + (fees * FEES_TREASURY_PCT) / 100n
   const amount = fees + melt - toTreasury
   if (amount < 1_000_000n) return { got: 0n, forum: 0n }
   const before = await tokBal(sh, TOKEN_2022_PROGRAM_ID)
@@ -120,8 +120,9 @@ async function deposit(cur) {
     W.depositIx({ user: u, currency: pk(CURRENCY), cur, amount, minShares })], 'deposit')
   add('deposited', amount); add('toTreasury', toTreasury)
   const got = (await tokBal(sh, TOKEN_2022_PROGRAM_ID)) - before
-  // forum gets FORUM_PCT of gross: fees gross = fees·100/(100−T), melt gross = melt
-  const forumL = (fees * FORUM_PCT) / (100n - TREASURY_PCT) + (melt * FORUM_PCT) / 100n
+  // forum gets FORUM_PCT of gross. Fees arrive with the treasury's at-source cut already gone
+  // (100 - T + FT of gross reach us), the melt arrives whole.
+  const forumL = (fees * FORUM_PCT) / (100n - TREASURY_PCT + FEES_TREASURY_PCT) + (melt * FORUM_PCT) / 100n
   const forum = got > 0n ? (got * forumL) / amount : 0n
   log('in: fees', Number(fees) / 1e9, 'melt', Number(melt) / 1e9, '| treasury', Number(toTreasury) / 1e9, '| deposited', Number(amount) / 1e9, 'SOL →', got.toString(), 'shares', sig.slice(0, 12))
   return { got: got > 0n ? got : 0n, forum }

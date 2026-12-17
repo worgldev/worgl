@@ -12,7 +12,7 @@ import { Keypair, PublicKey, VersionedTransaction, TransactionInstruction } from
 import { TOKEN_2022_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, unpackAccount } from '@solana/spl-token'
 import bs58 from 'bs58'
 import * as W from '../sdk/worgl.js'
-import { C } from './config.mjs'
+import { C, E } from './config.mjs'
 import { conn, pk, pack, b64, cu, mustSim, sendUntilDone, sigOf, sameIntent } from './chain.mjs'
 
 const FILE = `${C.data}/forum.json`
@@ -40,7 +40,7 @@ const agentKey = (name) => {
   return existsSync(f) ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(f, 'utf8')))).publicKey : null
 }
 export const hireCurrency = () => {
-  if (process.env.HIRE_CURRENCY) return process.env.HIRE_CURRENCY
+  if (E.HIRE_CURRENCY) return E.HIRE_CURRENCY
   try { return JSON.parse(readFileSync(`${TOWN_DIR}/state.json`, 'utf8')).currency } catch { return null }
 }
 function rewardsKp() {
