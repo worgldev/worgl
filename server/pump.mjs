@@ -28,8 +28,13 @@ export async function splitIxs({ user, mint, holders }) {
   const merged = new Map()
   for (const h of holders) merged.set(String(h.address), (merged.get(String(h.address)) || 0) + h.shareBps)
   const newShareholders = [...merged].map(([a, s]) => ({ address: new PublicKey(a), shareBps: s }))
+  // creator fees left on the curve by the first trades must be swept (to the creator) before the
+  // sharing config can be created or changed, or pump.fun refuses with 6095 CreatorFeesNotSwept
+  const WSOL = new PublicKey('So11111111111111111111111111111111111111112')
   return [
+    await PUMP_SDK.sweepCreatorFeeInstruction({ payer: user, mint, creator: user, quoteMint: WSOL }),
     await PUMP_SDK.createFeeSharingConfig({ creator: user, mint, pool: null }),
+    await PUMP_SDK.sweepCreatorFeeInstruction({ payer: user, mint, creator: feeSharingConfigPda(mint), quoteMint: WSOL }),
     await PUMP_SDK.updateFeeShares({ authority: user, mint, currentShareholders: [user], newShareholders, bondingCurveComplete: false }),
   ]
 }
