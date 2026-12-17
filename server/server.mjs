@@ -1,5 +1,6 @@
 // worgl server: the site, chain reads, and every transaction a wallet signs (built and simulated here,
 // signed in the wallet, sent from here). No private keys of users ever touch this server.
+import { createRequire } from 'module'
 import express from 'express'
 import { createHash, randomBytes } from 'crypto'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
@@ -162,6 +163,30 @@ app.post('/api/tx/send', wrap(async (req, res) => {
   const r = await sendUntilDone(raw, Number(req.body.lvbh) || 0)
   listCache.t = 0
   res.json(r)
+}))
+
+// ---------------------------------------------------------------- coin fee split, for a coin whose launch stopped before it
+app.get('/api/split/:a', wrap(async (req, res) => {
+  const coin = reg[req.params.a]?.coin
+  if (!coin) return res.json({ coin: null })
+  const st = await pump.splitState(coin).catch(() => null)
+  const P = createRequire(import.meta.url)('@pump-fun/pump-sdk')
+  const bi = await conn.getAccountInfo(P.bondingCurvePda(pk(coin))).catch(() => null)
+  const creator = bi ? P.PUMP_SDK.decodeBondingCurve(bi).creator.toBase58() : null
+  res.json({ coin, split: st, creator })
+}))
+app.post('/api/split/build', wrap(async (req, res) => {
+  const { wallet, currency } = req.body || {}
+  if (!isAddr(wallet) || !isAddr(currency)) return bad(res, 'bad address')
+  const coin = reg[currency]?.coin
+  if (!coin) return bad(res, 'this currency has no coin')
+  if (await pump.splitState(coin)) return bad(res, 'the fee split is already set')
+  const cur = await W.getCurrency(conn, pk(currency))
+  const holders = [{ address: cur.commons.toBase58(), shareBps: 10_000 - C.launchFeeShareBps }, { address: W.TREASURY.toBase58(), shareBps: C.launchFeeShareBps }]
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
+  const t = pack(pk(wallet), blockhash, [...cu(300_000), ...(await pump.splitIxs({ user: pk(wallet), mint: pk(coin), holders }))])
+  await mustSim(t.t, 'Send the coin\'s fees to the commons')
+  res.json({ tx: b64(t.raw), lvbh: lastValidBlockHeight })
 }))
 
 // ---------------------------------------------------------------- forum, hire, swap

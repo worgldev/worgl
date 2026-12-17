@@ -37,6 +37,7 @@ function render() {
         ${c.coin ? `<a class="btn ghost" href="https://pump.fun/coin/${esc(c.coin)}" target="_blank" rel="noopener">$${esc(c.coinSymbol || c.symbol)} on pump.fun ↗</a>` : ''}
       </div>
       <p class="mute" style="font-size:11.5px;margin-top:8px">permissionless. pays everything above what holders are owed: 95% commons, 5% protocol.</p>
+      <div id="splitBox" hidden style="margin-top:16px;border:1px solid var(--btc);padding:14px 16px"><div style="font-size:12.5px;margin-bottom:10px">The coin's fees are not routed to the commons yet. Only the coin's creator can do this, once.</div><button class="btn" id="splitGo">route coin fees to the commons</button></div>
       ${c.coin && c.backing === 'SOL' ? `<div class="box" style="margin-top:22px"><div class="bh"><span>swap ${esc(c.symbol)} ⇄ $${esc(c.coinSymbol || c.symbol)}</span><span class="dim">one transaction · market price</span></div><div class="bb">
         <p class="dim" style="font-size:12.5px;margin:0 0 12px">Escape the melt: cash your ${esc(c.symbol)} out and buy $${esc(c.coinSymbol || c.symbol)} in a single transaction, or sell $${esc(c.coinSymbol || c.symbol)} straight into ${esc(c.symbol)}. Routed through Jupiter (pump.fun curve or PumpSwap).</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -87,6 +88,11 @@ function render() {
     </div>
   </div></section>`
   $('#collect').onclick = () => run({ kind: 'collect' }, 'melt paid to the commons')
+  if (c.coin) api(`/split/${address}`).then((sp) => {
+    if (sp.split) return
+    onWallet((a) => { $("#splitBox").hidden = !(a && (!sp.creator || a === sp.creator)) })
+    $('#splitGo').onclick = () => run({}, 'coin fees now go to the commons', '/split/build')
+  }).catch(() => {})
   if ($('#swToCoin')) {
     $('#swToCoin').onclick = () => run({ side: 'toCoin', shares: 'all' }, 'swapped into the coin', '/swap/build')
     $('#swToCur').onclick = () => { const n = Number($('#swAmt').value); if (!(n > 0)) return toast('enter a coin amount'); run({ side: 'toCurrency', tokens: String(Math.round(n * 1e6)) }, 'swapped into the currency', '/swap/build') }
