@@ -236,7 +236,16 @@ app.post('/api/launch/:id/next', wrap(async (req, res) => {
   const L = launches.get(req.params.id)
   if (!L || L.wallet !== req.body?.wallet) return bad(res, 'launch not found', 404)
   if (L.sending) return res.json({ wait: true })
-  const s = await buildStep(L)
+  let s
+  try { s = await buildStep(L) } catch (e) {
+    if (/11111111111111111111111111111111 failed: custom program error: 0x1\b|insufficient (funds|lamports)/i.test(e.message)) {
+      const have = (await conn.getBalance(pk(L.wallet)).catch(() => 0)) / 1e9
+      const left = L.steps.filter((x) => !L.done.includes(x))
+      const need = (left.includes('currency') ? 0.062 : 0) + (left.includes('coin') ? 0.025 + Number(L.buyLamports) / 1e9 : 0) + (left.includes('split') ? 0.006 : 0)
+      return bad(res, `Not enough SOL in your wallet: it has ${have.toFixed(4)} SOL, the launch needs about ${need.toFixed(3)} SOL${Number(L.buyLamports) > 0 ? ` (including your ${(Number(L.buyLamports) / 1e9).toFixed(3)} SOL dev buy)` : ''}. Top up and press launch again.`)
+    }
+    throw e
+  }
   if (!s) return res.json({ done: true, currency: L.currency, coin: L.coinMint?.publicKey.toBase58() || null })
   L.pending = s
   res.json({ step: s.step, label: s.label, tx: s.tx, total: L.steps.length, index: L.done.length })
