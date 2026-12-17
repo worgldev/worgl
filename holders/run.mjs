@@ -3,7 +3,7 @@
 // melts out of WORGL and every pump.fun creator fee on $WORGL lands here. Each cycle it:
 //   1. cranks the coin's creator-fee distribution and the currency's collect (both permissionless)
 //   2. deposits all spare SOL into the WORGL currency (SOL → WORGL shares)
-//   3. sends FORUM_PCT of the new shares to the forum rewards wallet
+//   3. splits it 70% holders / 20% forum rewards wallet / 10% worgl treasury (of the gross)
 //   4. snapshots $WORGL holders and allocates the rest pro-rata to min(balance now, balance last
 //      snapshot): you must hold across two snapshots to earn, so buying just before one pays nothing
 //   5. pays out every holder whose allocation is worth at least PAY_MIN
@@ -21,7 +21,7 @@ const DIR = `${C.data}/holders`; mkdirSync(DIR, { recursive: true })
 const KEY = `${C.data}/holders-engine.json`, FILE = `${DIR}/state.json`, PUB = `${DIR}/public.json`, HALT = `${DIR}/HALT`
 const COIN = E.HOLDERS_COIN, CURRENCY = E.HOLDERS_CURRENCY
 const CYCLE = Number(E.HOLDERS_CYCLE_SEC || 3600)
-const FORUM_PCT = BigInt(E.HOLDERS_FORUM_PCT ?? 10)
+const FORUM_PCT = BigInt(E.HOLDERS_FORUM_PCT ?? 20), TREASURY_PCT = BigInt(E.HOLDERS_TREASURY_PCT ?? 10) // holders get the rest (70)
 const MIN_HOLD = BigInt(E.HOLDERS_MIN_TOKENS || 200_000) // whole coins
 const RESERVE = Number(E.HOLDERS_RESERVE_LAMPORTS || 30_000_000) // kept for fees + new accounts
 const PAY_MIN_NEW = BigInt(E.HOLDERS_PAY_MIN_NEW || 5_000_000) // lamports of value, first payment (opens an account)
@@ -38,9 +38,9 @@ const FORUM_WALLET = existsSync(`${C.data}/forum-rewards.json`) ? Keypair.fromSe
 EXCLUDE.add(ENGINE.publicKey.toBase58()); EXCLUDE.add(W.TREASURY.toBase58())
 
 let S = existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : {}
-S = { owed: {}, paid: {}, prev: null, pending: null, history: [], totals: { deposited: '0', toHolders: '0', toForum: '0', paidValue: '0' }, cycles: 0, ...S }
+S = { owed: {}, paid: {}, prev: null, pending: null, history: [], totals: { deposited: '0', toHolders: '0', toForum: '0', toTreasury: '0', paidValue: '0' }, cycles: 0, ...S }
 const save = () => { writeFileSync(FILE + '.tmp', JSON.stringify(S), { mode: 0o600 }); renameSync(FILE + '.tmp', FILE) }
-const add = (k, v) => { S.totals[k] = (BigInt(S.totals[k]) + BigInt(v)).toString() }
+const add = (k, v) => { S.totals[k] = (BigInt(S.totals[k] || 0) + BigInt(v)).toString() }
 const owedSum = () => Object.values(S.owed).reduce((a, v) => a + BigInt(v), 0n)
 const tokBal = async (acct, program) => { const a = await conn.getAccountInfo(acct); return a ? unpackAccount(acct, a, program).amount : 0n }
 
@@ -98,22 +98,33 @@ async function crank(cur) {
   } catch (e) { log('collect: skipped,', e.message.slice(0, 140)) }
 }
 
-async function deposit(cur, I) {
+// Split of everything that comes in: HOLDERS_PCT / FORUM_PCT / TREASURY_PCT of the gross.
+// Coin fees arrive with the treasury's cut already taken by the pump.fun split (TREASURY_PCT), so the
+// treasury only takes its cut here from the melt; the forum share is scaled so it is FORUM_PCT of gross.
+async function deposit(cur) {
   const u = ENGINE.publicKey, bk = W.backingAccount(u, W.WSOL), sh = W.sharesAccount(u, cur.shareMint)
-  const sol = await conn.getBalance(u), wsol = await tokBal(bk, TOKEN_PROGRAM_ID)
-  const wrap = BigInt(Math.max(0, sol - RESERVE)), amount = wrap + wsol
-  if (amount < 1_000_000n) return 0n
+  const tb = W.backingAccount(W.TREASURY, W.WSOL)
+  const sol = await conn.getBalance(u), melt = await tokBal(bk, TOKEN_PROGRAM_ID) // collect pays melt as wSOL
+  const fees = BigInt(Math.max(0, sol - RESERVE)) // native SOL above the reserve = coin fees
+  const toTreasury = (melt * TREASURY_PCT) / 100n
+  const amount = fees + melt - toTreasury
+  if (amount < 1_000_000n) return { got: 0n, forum: 0n }
   const before = await tokBal(sh, TOKEN_2022_PROGRAM_ID)
   const minShares = (W.sharesFor(amount, W.currencyIndex(cur, now() + 120)) * 995n) / 1000n
-  const sig = await sendAndWait([...cu(150_000),
+  const sig = await sendAndWait([...cu(180_000),
     createAssociatedTokenAccountIdempotentInstruction(u, bk, u, W.WSOL, TOKEN_PROGRAM_ID),
-    ...(wrap > 0n ? [SystemProgram.transfer({ fromPubkey: u, toPubkey: bk, lamports: wrap }), createSyncNativeInstruction(bk)] : []),
+    ...(fees > 0n ? [SystemProgram.transfer({ fromPubkey: u, toPubkey: bk, lamports: fees }), createSyncNativeInstruction(bk)] : []),
+    ...(toTreasury > 0n ? [createAssociatedTokenAccountIdempotentInstruction(u, tb, W.TREASURY, W.WSOL, TOKEN_PROGRAM_ID),
+      createTransferCheckedInstruction(bk, W.WSOL, tb, u, toTreasury, 9, [], TOKEN_PROGRAM_ID)] : []),
     createAssociatedTokenAccountIdempotentInstruction(u, sh, u, cur.shareMint, TOKEN_2022_PROGRAM_ID),
     W.depositIx({ user: u, currency: pk(CURRENCY), cur, amount, minShares })], 'deposit')
-  add('deposited', amount)
+  add('deposited', amount); add('toTreasury', toTreasury)
   const got = (await tokBal(sh, TOKEN_2022_PROGRAM_ID)) - before
-  log('deposited', Number(amount) / 1e9, 'SOL →', got.toString(), 'shares', sig.slice(0, 12))
-  return got > 0n ? got : 0n
+  // forum gets FORUM_PCT of gross: fees gross = fees·100/(100−T), melt gross = melt
+  const forumL = (fees * FORUM_PCT) / (100n - TREASURY_PCT) + (melt * FORUM_PCT) / 100n
+  const forum = got > 0n ? (got * forumL) / amount : 0n
+  log('in: fees', Number(fees) / 1e9, 'melt', Number(melt) / 1e9, '| treasury', Number(toTreasury) / 1e9, '| deposited', Number(amount) / 1e9, 'SOL →', got.toString(), 'shares', sig.slice(0, 12))
+  return { got: got > 0n ? got : 0n, forum }
 }
 
 async function snapshot() {
@@ -135,14 +146,14 @@ async function snapshot() {
   return { t: now(), holders: cur, accounts: accts.length }
 }
 
-async function allocate(cur, snap, fresh) {
+async function allocate(cur, snap, inflow) {
   const u = ENGINE.publicKey, sh = W.sharesAccount(u, cur.shareMint)
   let held = await tokBal(sh, TOKEN_2022_PROGRAM_ID)
   let free = held - owedSum()
   if (free < 0n) throw new Error(`ledger: owed exceeds held by ${-free}, halting`)
   // forum's cut of what arrived this cycle (never of the unallocated remainder, or it would compound)
-  if (FORUM_WALLET && FORUM_PCT > 0n && fresh > 0n && free > 0n) {
-    let f = (fresh * FORUM_PCT) / 100n; if (f > free) f = free
+  if (FORUM_WALLET && inflow.forum > 0n && free > 0n) {
+    let f = inflow.forum; if (f > free) f = free
     if (f > 0n) {
       const dest = W.sharesAccount(FORUM_WALLET, cur.shareMint)
       const sig = await sendAndWait([...cu(80_000), createAssociatedTokenAccountIdempotentInstruction(u, dest, FORUM_WALLET, cur.shareMint, TOKEN_2022_PROGRAM_ID),
@@ -210,7 +221,7 @@ function publish(cur, extra) {
   const I = W.currencyIndex(cur, now())
   const top = Object.entries(S.paid).sort((a, b) => (BigInt(b[1]) > BigInt(a[1]) ? 1 : -1)).slice(0, 50)
   writeFileSync(PUB + '.tmp', JSON.stringify({
-    t: now(), engine: ENGINE.publicKey.toBase58(), coin: COIN, currency: CURRENCY, cycleSec: CYCLE, minTokens: MIN_HOLD.toString(), forumPct: Number(FORUM_PCT),
+    t: now(), engine: ENGINE.publicKey.toBase58(), coin: COIN, currency: CURRENCY, cycleSec: CYCLE, minTokens: MIN_HOLD.toString(), forumPct: Number(FORUM_PCT), treasuryPct: Number(TREASURY_PCT), holdersPct: 100 - Number(FORUM_PCT) - Number(TREASURY_PCT),
     totals: S.totals, holdersPaid: Object.keys(S.paid).length, owedValue: W.valueOf(owedSum(), I).toString(), cycles: S.cycles,
     history: S.history.slice(0, 30), top, ...extra,
   }))
@@ -223,9 +234,9 @@ async function cycle() {
   if (!cur.backingMint.equals(W.WSOL)) throw new Error('holder payouts need a SOL-backed currency')
   await resolvePending()
   await crank(cur)
-  const fresh = await deposit(cur)
+  const inflow = await deposit(cur)
   const snap = await snapshot()
-  const a = await allocate(cur, snap, fresh)
+  const a = await allocate(cur, snap, inflow)
   S.prev = snap; S.cycles++; save()
   await payout(cur)
   publish(cur, { holders: Object.keys(snap.holders).length, eligible: a.eligible, lastCycle: now() })

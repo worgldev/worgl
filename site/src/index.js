@@ -109,10 +109,10 @@ I  = d^(t − t₀)          <span class="c">square-and-multiply, floor</span>
 </div></section>
 
 <section class="sec" id="holders" hidden><div class="wrap">
-  ${sec('', '$WORGL holders', 'paid in WORGL every hour')}
+  ${sec('', '$WORGL holders', '70% of inflow · paid in WORGL every hour')}
   <div class="cols">
     <div class="txt" style="color:var(--ink2);font-size:13.5px;line-height:1.75">
-      <p style="margin-top:0">Everything that melts out of WORGL, and every pump.fun creator fee on $WORGL, lands in one engine wallet. Every hour it turns that SOL into WORGL and pays it to $WORGL holders in proportion to what they hold. Holding is the only step: no claiming, no staking, no signing.</p>
+      <p style="margin-top:0">Everything that melts out of WORGL, and every pump.fun creator fee on $WORGL, lands in one engine wallet. Every hour it turns that SOL into WORGL and splits it: 70% to $WORGL holders in proportion to what they hold, 20% to forum writers whose posts get read, 10% to the worgl treasury. For holders, holding is the only step: no claiming, no staking, no signing.</p>
       <p>You count from the second snapshot you appear in, and for the smaller of your two balances, so buying just before a snapshot earns nothing. Pools, curves and the engine itself are left out. The engine is open source; every payment is on chain.</p>
     </div>
     <pre style="margin:0" id="hstats">loading<span class="cur"></span></pre>
@@ -198,7 +198,8 @@ api('/holders').then((h) => {
   $('#hstats').innerHTML = `engine   <a class="u" href="https://solscan.io/account/${h.engine}" target="_blank" rel="noopener">${short(h.engine)}</a>
 paid     ${sol(h.totals.paidValue)} to ${h.holdersPaid} holder${h.holdersPaid === 1 ? '' : 's'}
 pending  ${sol(h.owedValue)}
-forum    ${sol(h.totals.toForum)} (${h.forumPct}% of inflow)
+split    ${h.holdersPct}% holders · ${h.forumPct}% forum · ${h.treasuryPct}% treasury
+forum    ${sol(h.totals.toForum)} to writers
 holders  ${h.holders} over ${Number(h.minTokens).toLocaleString('en-US')} coins, ${h.eligible} earning
 cycle    hourly · last ${ago(Date.now() / 1000 - h.lastCycle)} ago`
   $('#hpaid').innerHTML = `<tr><th>payout</th><th class="r">holders</th><th class="r">value</th><th class="r hide">when</th></tr>` + (h.history.length
