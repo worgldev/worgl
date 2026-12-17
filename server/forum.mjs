@@ -23,6 +23,7 @@ const day = (t = now()) => new Date(t * 1000).toISOString().slice(0, 10)
 const clip = (s, n) => String(s || '').replace(/\r/g, '').trim().slice(0, n)
 const MEMO = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
 const REWARD_SHARE_PER_DAY = Number(process.env.FORUM_REWARD_PCT || 10) / 100 // of the rewards wallet's balance
+const NO_REWARD = new Set((E.FORUM_NO_REWARD || '5ALyYGSex3hDeWPWNSs4HzanaSMhvkqu6HHAvXzq5rmX').split(',').filter(Boolean))
 const MIN_VIEWS = 3, MAX_SHARE = 0.25 // an author needs 3 unique views; nobody takes more than 25% of a day
 
 export const AGENTS = [
@@ -92,7 +93,7 @@ async function payDay(d) {
   const byAuthor = {}
   for (const k of Object.keys(views)) {
     const t = find(k.split('|')[0])
-    if (!t || AGENTS.some((a) => a.name === t.author)) continue
+    if (!t || AGENTS.some((a) => a.name === t.author) || NO_REWARD.has(t.author)) continue // agents and the team don't take rewards
     byAuthor[t.author] = (byAuthor[t.author] || 0) + 1
   }
   const eligible = Object.entries(byAuthor).filter(([, v]) => v >= MIN_VIEWS)
