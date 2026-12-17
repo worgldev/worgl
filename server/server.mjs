@@ -103,10 +103,18 @@ app.get('/api/currencies', wrap(async (req, res) => {
   }
   res.json(listCache.v)
 }))
+// /c/<coin CA> opens the coin's currency. data/aliases.json (private, never committed) maps a coin
+// that isn't public yet to its currency, so its page works by link without being listed anywhere.
+const aliasOf = (a) => {
+  try { const al = JSON.parse(readFileSync(`${C.data}/aliases.json`, 'utf8')); if (al[a]) return al[a] } catch {}
+  for (const [cur, r] of Object.entries(reg)) if (r.coin === a) return { currency: cur, coinSymbol: r.coinSymbol }
+  return null
+}
 app.get('/api/currency/:a', wrap(async (req, res) => {
   if (!isAddr(req.params.a)) return bad(res, 'bad address')
-  const [c, raw] = await Promise.all([readCurrency(req.params.a), conn.getAccountInfo(pk(req.params.a))])
-  res.json({ ...c, raw: raw ? Buffer.from(raw.data).toString('base64') : null, slot: await conn.getSlot().catch(() => null) })
+  const al = aliasOf(req.params.a), addr = al ? al.currency : req.params.a
+  const [c, raw] = await Promise.all([readCurrency(addr), conn.getAccountInfo(pk(addr))])
+  res.json({ ...c, ...(al ? { coin: req.params.a, coinSymbol: al.coinSymbol || c.coinSymbol } : {}), raw: raw ? Buffer.from(raw.data).toString('base64') : null, slot: await conn.getSlot().catch(() => null) })
 }))
 app.get('/api/balance/:a/:wallet', wrap(async (req, res) => {
   if (!isAddr(req.params.a) || !isAddr(req.params.wallet)) return bad(res, 'bad address')
@@ -194,7 +202,8 @@ forum.routes(app, { wrap, bad, isAddr })
 app.post('/api/swap/build', wrap(async (req, res) => {
   const { wallet, currency, side, shares, tokens } = req.body || {}
   if (!isAddr(wallet) || !isAddr(currency)) return bad(res, 'bad address')
-  const coin = reg[currency]?.coin
+  const asked = isAddr(req.body?.coin) ? req.body.coin : null
+  const coin = asked && aliasOf(asked)?.currency === currency ? asked : reg[currency]?.coin
   if (!coin) return bad(res, 'this currency has no coin to swap with')
   res.json(await buildSwap({ wallet, currency, coin, side, shares, tokens }))
 }))

@@ -1,12 +1,13 @@
 import { $, chrome, api, wallet, onWallet, connect, act, toast, esc, fmt, units, money, short, unit, config, hexdump } from './common.js'
 chrome('currency')
 
-const address = location.pathname.split('/c/')[1]?.replace(/\/$/, '') || new URLSearchParams(location.search).get('a')
+let address = location.pathname.split('/c/')[1]?.replace(/\/$/, '') || new URLSearchParams(location.search).get('a')
 let C = null, bal = null, cfg = null
 const sol = (a) => `https://solscan.io/account/${a}`
 
 async function load() {
   C = await api(`/currency/${address}`)
+  address = C.address // the link may be the coin's CA; everything after uses the currency
   document.title = `${C.name.replace(/ \(worgl\)$/, '')} · worgl`
   render()
   refreshBal()
@@ -89,13 +90,13 @@ function render() {
   </div></section>`
   $('#collect').onclick = () => run({ kind: 'collect' }, 'melt paid to the commons')
   if (c.coin) api(`/split/${address}`).then((sp) => {
-    if (sp.split) return
+    if (sp.split || sp.coin !== c.coin) return
     onWallet((a) => { $("#splitBox").hidden = !(a && (!sp.creator || a === sp.creator)) })
     $('#splitGo').onclick = () => run({}, 'coin fees now go to the commons', '/split/build')
   }).catch(() => {})
   if ($('#swToCoin')) {
-    $('#swToCoin').onclick = () => run({ side: 'toCoin', shares: 'all' }, 'swapped into the coin', '/swap/build')
-    $('#swToCur').onclick = () => { const n = Number($('#swAmt').value); if (!(n > 0)) return toast('enter a coin amount'); run({ side: 'toCurrency', tokens: String(Math.round(n * 1e6)) }, 'swapped into the currency', '/swap/build') }
+    $('#swToCoin').onclick = () => run({ side: 'toCoin', shares: 'all', coin: c.coin }, 'swapped into the coin', '/swap/build')
+    $('#swToCur').onclick = () => { const n = Number($('#swAmt').value); if (!(n > 0)) return toast('enter a coin amount'); run({ side: 'toCurrency', tokens: String(Math.round(n * 1e6)), coin: c.coin }, 'swapped into the currency', '/swap/build') }
   }
   tick()
 }
