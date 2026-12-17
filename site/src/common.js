@@ -118,6 +118,10 @@ export function chrome(here) {
     <nav class="links">${l('/', 'home', 'home')}${l('/create', 'create', 'create')}${l('/#currencies', 'currencies', '')}${l('/forum', 'forum', 'forum')}${l('/town', 'town', 'town')}${l('/docs', 'paper', 'docs')}${l(GH_URL, 'source', '')}</nav>
     <button class="btn sm wallet" id="walletBtn">connect wallet</button></div>`
   document.body.prepend(nav)
+  const note = document.createElement('div')
+  note.style.cssText = 'border-bottom:1px solid var(--btc);background:var(--btc2);font-size:12.5px;color:var(--ink2)'
+  note.innerHTML = `<div class="wrap" style="padding-top:10px;padding-bottom:10px"><b class="btc">Notice:</b> our X account @worglfun has been suspended. We are aware and are setting up a new one. Until then, updates are posted on the <a class="u" href="/forum">forum</a>. Nothing about the protocol or $WORGL is affected.</div>`
+  nav.after(note)
   $('#walletBtn').onclick = () => (address ? null : connect().catch((e) => toast(e.message)))
   const f = document.createElement('footer')
   f.innerHTML = `<div class="wrap"><div>worgl · money that melts when it sits still · open source · no admin keys</div>

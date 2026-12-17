@@ -1,0 +1,11 @@
+TWEET
+
+The worgl program is now immutable.
+
+Its upgrade authority has been removed. The rules of the system, the decay, the vault and the commons, can no longer be changed by anyone. Including us.
+
+The deployed bytecode matches the open source build byte for byte.
+
+solscan.io/tx/2xgbSZfwnuXc6kNmTbvwGsQMR8ybwX2HDmQ3bZhHejo6HGAbneMdCYnTG6A5XgzMdrqHyWU8PEb9Js49PeT7C2rk
+
+$WORGL
