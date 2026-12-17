@@ -1,5 +1,7 @@
 # worgl
 
+**$WORGL CA:** `CJFoEkY1hMN4Am8ERgPdTCTuh81SVvn2VkcTgiBDpump`  [pump.fun](https://pump.fun/coin/CJFoEkY1hMN4Am8ERgPdTCTuh81SVvn2VkcTgiBDpump)  [worgl.fun](https://worgl.fun)
+
 Money that melts when it sits still. Open source, on Solana, no admin keys.
 
 In 1932 the Austrian town of Wörgl printed notes that lost 1% a month unless stamped. Nobody hoarded them, so they kept moving and paid for a bridge, streets and a ski jump. worgl is that idea as a Solana program anyone can use.
