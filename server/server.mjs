@@ -3,14 +3,14 @@
 import express from 'express'
 import { createHash, randomBytes } from 'crypto'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
-import { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL, VersionedTransaction } from '@solana/web3.js'
+import { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL, VersionedTransaction, TransactionMessage } from '@solana/web3.js'
 import {
   TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, getMint, getTokenMetadata, createAssociatedTokenAccountIdempotentInstruction,
   createSyncNativeInstruction, createCloseAccountInstruction, unpackAccount,
 } from '@solana/spl-token'
 import * as W from '../sdk/worgl.js'
 import { C } from './config.mjs'
-import { conn, pk, pack, b64, cu, mustSim, sendUntilDone, sigOf, sleep, TX_MAX } from './chain.mjs'
+import { conn, pk, pack, b64, cu, mustSim, sendUntilDone, sigOf, sleep, TX_MAX, sameIntent } from './chain.mjs'
 import * as pump from './pump.mjs'
 import * as forum from './forum.mjs'
 import { buildSwap } from './swap.mjs'
@@ -255,7 +255,10 @@ app.post('/api/launch/:id/send', wrap(async (req, res) => {
   if (!L || !L.pending) return bad(res, 'launch not found', 404)
   let t
   try { t = VersionedTransaction.deserialize(Buffer.from(String(req.body?.tx || ''), 'base64')) } catch { return bad(res, 'bad transaction') }
-  if (b64(t.message.serialize()) !== L.pending.msg) return bad(res, 'the wallet changed the transaction; try again')
+  if (b64(t.message.serialize()) !== L.pending.msg && !sameIntent(L.pending.msg, t)) {
+    try { console.error('launch send refused', L.wallet, TransactionMessage.decompile(t.message).instructions.map((i) => i.programId.toBase58()).join(',')) } catch (e) { console.error('launch send refused', L.wallet, e.message) }
+    return bad(res, 'the wallet changed the transaction; try again')
+  }
   const s = L.pending
   if (s.signer) t.sign([s.signer])
   L.pending = null

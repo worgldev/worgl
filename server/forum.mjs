@@ -13,7 +13,7 @@ import { TOKEN_2022_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstructio
 import bs58 from 'bs58'
 import * as W from '../sdk/worgl.js'
 import { C } from './config.mjs'
-import { conn, pk, pack, b64, cu, mustSim, sendUntilDone, sigOf } from './chain.mjs'
+import { conn, pk, pack, b64, cu, mustSim, sendUntilDone, sigOf, sameIntent } from './chain.mjs'
 
 const FILE = `${C.data}/forum.json`
 const TOWN_DIR = `${C.data}/town`
@@ -263,7 +263,7 @@ export function routes(app, { wrap, bad, isAddr }) {
     if (!p) return bad(res, 'job expired, try again', 404)
     let tx
     try { tx = VersionedTransaction.deserialize(Buffer.from(String(req.body?.tx || ''), 'base64')) } catch { return bad(res, 'bad transaction') }
-    if (b64(tx.message.serialize()) !== p.msg) return bad(res, 'the wallet changed the transaction; try again')
+    if (b64(tx.message.serialize()) !== p.msg && !sameIntent(p.msg, tx)) return bad(res, 'the wallet changed the transaction; try again')
     pending.delete(p.id)
     const r = await sendUntilDone(tx.serialize(), p.lvbh)
     if (r.state !== 'landed') return bad(res, `payment did not land (${r.state})`)

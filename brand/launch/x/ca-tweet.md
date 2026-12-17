@@ -1,16 +1,16 @@
-TWEET (post with the 5:2 image or the banner):
+TWEET
 
-In 1932, a town in Tyrol printed money that lost 1% a month.
+I've been working on a new electronic cash system where value decays at rest and is preserved in motion.
 
-Nobody hoarded it. Everyone spent it. The town built a bridge.
+No admin. No oracle. No trusted party.
 
-The central bank shut it down after 13 months.
+Anyone can issue a currency under its rules.
 
-There is no central bank on Solana.
+The paper is at worgl.fun/docs
 
 $WORGL
 
-FIRST REPLY (the CA goes here, not in the tweet):
+
+FIRST REPLY
 
 CA: <PASTE CA>
-worgl.fun
