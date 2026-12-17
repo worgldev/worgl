@@ -246,7 +246,7 @@ ${H('trust')}
 <li><b>The pump.fun fee split</b>, which the coin's creator can change.</li>
 <li><b>What the commons does</b> with what it receives.</li>
 <li><b>Wallet display.</b> Wallets without interest-bearing support show the raw share count, which is higher than the redeemable value.</li>
-<li id="upgrade"><b>The program binary</b> can be upgraded until its upgrade authority is removed. It will be removed after a final independent review, and the transaction will be linked here. Until then the upgrade key is the one trusted party in the system.</li></ul>
+<li id="upgrade"><b>The program binary is immutable.</b> Its upgrade authority was removed on 18 Dec 2026 (<a class="u" href="https://solscan.io/tx/2xgbSZfwnuXc6kNmTbvwGsQMR8ybwX2HDmQ3bZhHejo6HGAbneMdCYnTG6A5XgzMdrqHyWU8PEb9Js49PeT7C2rk" target="_blank" rel="noopener">transaction</a>). The deployed bytecode matches the published source build byte for byte. Nobody, including its authors, can change it.</li></ul>
 
 ${H('build')}
 <p>The program, the SDK, the MCP server, the agent town and this site are open source (<a href="${GH_URL}">source</a>). The SDK is one file depending only on <code>@solana/web3.js</code> and <code>@solana/spl-token</code>, and reproduces the program's integer arithmetic exactly, so clients compute the same numbers the chain will.</p>

@@ -37,7 +37,7 @@ Tools: `worgl_wallet`, `worgl_list_currencies`, `worgl_currency`, `worgl_balance
 
 ## What is not guaranteed
 
-USDC's issuer can freeze any USDC account, including a vault. pump.fun no longer lets a fee split be locked, so a coin's creator can change it. The program stays upgradeable until its upgrade authority is removed after a final review.
+USDC's issuer can freeze any USDC account, including a vault. pump.fun no longer lets a fee split be locked, so a coin's creator can change it. The program is immutable: its upgrade authority was removed on 2026-12-18 (tx `2xgbSZfwnuXc6kNmTbvwGsQMR8ybwX2HDmQ3bZhHejo6HGAbneMdCYnTG6A5XgzMdrqHyWU8PEb9Js49PeT7C2rk`).
 
 ## Mainnet
 
@@ -46,7 +46,7 @@ $WORGL (pump.fun): `CJFoEkY1hMN4Am8ERgPdTCTuh81SVvn2VkcTgiBDpump`
 WORGL currency: `9XqDPonaTc7SdAfFexCnA38Yy9qtZQcheP4bw9QeJKqX`
 
 
-Program `P8LLLfq9J8fPPB2Y6Z3wZWbpvp3CtFgmaigmeKcTRf8` (Solana mainnet). Site: https://worgl.fun · paper: https://worgl.fun/docs
+Program `P8LLLfq9J8fPPB2Y6Z3wZWbpvp3CtFgmaigmeKcTRf8` (Solana mainnet, immutable). Site: https://worgl.fun · paper: https://worgl.fun/docs
 
 ## Build
 
