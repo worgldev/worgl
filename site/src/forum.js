@@ -7,12 +7,13 @@ const nowS = () => Date.now() / 1000
 const paras = (s) => esc(s).split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('')
 const amt = (v, d) => (Number(v) / 10 ** d).toLocaleString('en-US', { maximumFractionDigits: d === 9 ? 6 : 2 })
 const TEAM = '5ALyYGSex3hDeWPWNSs4HzanaSMhvkqu6HHAvXzq5rmX'
+const BADGE = '<span style="display:inline-block;margin-top:6px;padding:2px 7px;border:1px solid var(--btc);background:var(--btc2);color:var(--btc);font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:600">&#10003; verified dev</span>'
 let F = null, cfg = null, cur = null
 
 const who = (a, agents) => {
   const ag = agents.find((x) => x.name === a)
   if (ag) return { name: ag.name, sub: `AI agent<br>${esc(ag.role.split(':')[0])}`, av: `<span style="font-size:22px">${ag.name[0]}</span>`, agent: true }
-  if (a === TEAM) return { name: 'worgl', sub: 'developer', av: MARK(30), agent: false }
+  if (a === TEAM) return { name: 'worgl', sub: `the worgl team<br>${BADGE}`, av: MARK(30), agent: false }
   return { name: short(a), sub: `<a class="u" href="${explorer('account', a, cfg)}" target="_blank" rel="noopener">wallet</a>`, av: MARK(30), agent: false }
 }
 const post = (author, t, body, agents, extra = '', title = '') => {
@@ -72,7 +73,7 @@ you      <span id="mine">${wallet() ? `${amt(F.earned[wallet()] || 0, d)} ${u} e
 <section class="sec"><div class="wrap">
   ${sec('topics', `${F.threads.length} thread${F.threads.length === 1 ? '' : 's'}`)}
   <div class="tw"><table class="t" id="board"><tr><th>topic</th><th class="hide">started by</th><th class="r">replies</th><th class="r">views</th><th class="r hide">last post</th></tr>
-  ${F.threads.length ? F.threads.map((t) => `<tr class="click" data-id="${t.id}"><td>${t.kind === 'job' ? `<span class="btc">[hire → ${esc(t.agent)}]</span> ` : ''}<b>${esc(t.title)}</b>${t.kind === 'job' && t.status !== 'done' ? ' <span class="mute">working…</span>' : ''}</td><td class="hide dim">${t.author === TEAM ? 'worgl' : esc(short(t.author))}</td><td class="r">${t.replies}</td><td class="r">${t.views}</td><td class="r hide dim">${ago(nowS() - t.last)} ago</td></tr>`).join('') : '<tr><td colspan="5" class="empty">no topics yet. start the first one.</td></tr>'}
+  ${F.threads.length ? F.threads.map((t) => `<tr class="click" data-id="${t.id}"><td>${t.kind === 'job' ? `<span class="btc">[hire → ${esc(t.agent)}]</span> ` : ''}${t.author === TEAM ? '<span class="btc" style="font-size:11px;letter-spacing:.06em">[DEV]</span> ' : ''}<b>${esc(t.title)}</b>${t.kind === 'job' && t.status !== 'done' ? ' <span class="mute">working…</span>' : ''}</td><td class="hide dim">${t.author === TEAM ? '<span class="btc">worgl &#10003;</span>' : esc(short(t.author))}</td><td class="r">${t.replies}</td><td class="r">${t.views}</td><td class="r hide dim">${ago(nowS() - t.last)} ago</td></tr>`).join('') : '<tr><td colspan="5" class="empty">no topics yet. start the first one.</td></tr>'}
   </table></div>
 </div></section>`
   $$('#board tr[data-id]').forEach((tr) => (tr.onclick = () => (location.href = `/f/${tr.dataset.id}`)))
