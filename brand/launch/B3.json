@@ -1,0 +1,29 @@
+[
+  {
+    "created_at": "2026-12-17T22:41:13.195321Z",
+    "display_name": "Nano Banana Pro",
+    "id": "2e5b7e0e-dc7e-4b3e-aa6d-5203048c7a20",
+    "job_type": "nano_banana_pro",
+    "min_result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/hf_20261217_224113_2e5b7e0e-dc7e-4b3e-aa6d-5203048c7a20_min.webp",
+    "params": {
+      "application": null,
+      "aspect_ratio": "21:9",
+      "batch_size": 1,
+      "height": 2688,
+      "input_image": null,
+      "input_images": [
+        {
+          "id": "ebdc2ca4-3b34-401d-a234-4c197c65ef52",
+          "type": "media_input",
+          "url": "https://d2ol7oe51mr4n9.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/ebdc2ca4-3b34-401d-a234-4c197c65ef52.png"
+        }
+      ],
+      "prompt": "Cinematic 35mm still, ultra wide. A single thick coin of bright orange wax (#f7931a) lies flat on dark charcoal slate, placed in the right third of the frame, camera low at a 30 degree angle. The coin face carries EXACTLY the logo from the reference image: a blocky black pixel-art capital letter W, upright, symmetric, clearly readable as the letter W, not rotated, not distorted, centered on the coin face. The coin's left edge is slowly melting and one thin glossy orange stream runs leftward across the slate, catching warm amber rim light. Vast dark empty negative space on the left half. Shallow depth of field, subtle grain, rich shadows, luxury editorial product photography. No text.",
+      "resolution": "4k",
+      "surface": null,
+      "width": 6336
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/hf_20261217_224113_2e5b7e0e-dc7e-4b3e-aa6d-5203048c7a20.png",
+    "status": "completed"
+  }
+]

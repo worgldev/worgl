@@ -1,0 +1,29 @@
+[
+  {
+    "created_at": "2026-12-17T22:41:14.084837Z",
+    "display_name": "Nano Banana Pro",
+    "id": "0b766006-c7c2-4030-8809-b7d4aa566d79",
+    "job_type": "nano_banana_pro",
+    "min_result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/hf_20261217_224114_0b766006-c7c2-4030-8809-b7d4aa566d79_min.webp",
+    "params": {
+      "application": null,
+      "aspect_ratio": "21:9",
+      "batch_size": 1,
+      "height": 2688,
+      "input_image": null,
+      "input_images": [
+        {
+          "id": "ebe7edf2-87b5-443d-b4f2-135009778965",
+          "type": "media_input",
+          "url": "https://d2ol7oe51mr4n9.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/ebe7edf2-87b5-443d-b4f2-135009778965.png"
+        }
+      ],
+      "prompt": "Cinematic 35mm still, ultra wide. A short stack of six orange wax coins on dark slate in the right third of the frame. The coin face carries EXACTLY the logo from the reference image: a blocky black pixel-art capital letter W, upright, symmetric, clearly readable as the letter W, not rotated, not distorted, centered on the coin face. The lower coins are melting into a glossy orange pool that flows left and splits into a fine branching network of thin orange rivulets spreading across the slate, like roots or a circuit. Warm amber rim light, deep charcoal background, shallow depth of field, film grain, minimal luxury editorial. No text.",
+      "resolution": "4k",
+      "surface": null,
+      "width": 6336
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/hf_20261217_224114_0b766006-c7c2-4030-8809-b7d4aa566d79.png",
+    "status": "completed"
+  }
+]

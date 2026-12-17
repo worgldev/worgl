@@ -1,0 +1,67 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a09;--ink:#e8e4da;--ink2:#bdb8ad;--dim:#8a857a;--mute:#5a564e;--line:#1f1e1b;--line2:#2c2a26;--btc:#f7931a}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);font-family:'Geist Mono',monospace;color:var(--ink)}
+.c{position:relative;overflow:hidden;background:var(--bg)}
+.c::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,transparent 1px 3px);pointer-events:none}
+.dots{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1.2px);background-size:20px 20px}
+canvas{position:absolute;image-rendering:pixelated}
+.t{position:absolute;white-space:nowrap}
+.k{color:var(--btc);text-transform:uppercase;letter-spacing:.14em;font-weight:600}
+.rule{display:inline-block;border-top:1px dashed var(--line2);vertical-align:middle}
+</style></head><body>
+<!-- BANNER 1500x500 -->
+<div class="c" id="banner" style="width:1500px;height:500px">
+  <div class="dots"></div>
+  <canvas id="bw" style="left:930px;top:70px"></canvas>
+  <div class="t" style="left:400px;top:150px;font-size:76px;font-weight:700;letter-spacing:-.02em">worgl</div>
+  <div class="t" style="left:404px;top:262px;font-size:21px;color:var(--ink2)">money that melts when it sits still.</div>
+  <div class="t" style="left:404px;top:302px;font-size:14px;color:var(--mute);letter-spacing:.04em">solana &nbsp;·&nbsp; −1% a month, idle &nbsp;·&nbsp; spending is free &nbsp;·&nbsp; worgl.fun</div>
+</div>
+<div style="height:40px"></div>
+<!-- ARTICLE 1500x600 (5:2) -->
+<div class="c" id="article" style="width:1500px;height:600px">
+  <div class="dots"></div>
+  <div class="t k" style="left:80px;top:64px;font-size:14px">announcement</div>
+  <span class="t rule" style="left:240px;top:73px;width:900px"></span>
+  <div class="t" style="left:1160px;top:64px;font-size:13px;color:var(--mute)">board: development</div>
+  <div class="t" style="left:80px;top:150px;font-size:58px;font-weight:700;letter-spacing:-.02em;line-height:1.1">Money for<br>the machine age.</div>
+  <div class="t" style="left:82px;top:318px;font-size:17px;color:var(--ink2);line-height:1.7">Every unit melts for every second it sits still.<br>Spending it is free. What melts funds the commons.</div>
+  <canvas id="plot" style="left:82px;top:430px"></canvas>
+  <div class="t" style="left:82px;top:424px;font-size:12px;color:var(--mute)">1 WORGL, held still for a year</div>
+  <div class="t" style="left:82px;top:526px;font-size:12px;color:var(--mute)">month 0</div>
+  <div class="t" style="left:666px;top:526px;font-size:12px;color:var(--mute)">month 12</div>
+  <div class="t" style="left:738px;top:446px;font-size:13px;color:var(--ink2)">1.000</div>
+  <div class="t" style="left:738px;top:504px;font-size:13px;font-weight:600;color:var(--btc)">0.886</div>
+  <canvas id="aw" style="left:960px;top:120px"></canvas>
+</div>
+<script>
+const W=["XXX.......XXX","XXX.......XXX",".XXX..X..XXX.",".XXX.XXX.XXX.",".XXXXXXXXXXX.","..XXXX.XXXX..","..XXX...XXX..","...X.....X..."]
+let seed=7;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647)
+function melt(id,px,rows){ // pixel W with drips falling from its lower edge
+  const cv=document.getElementById(id),cols=13,R=8+rows,s=2
+  cv.width=cols*px*s;cv.height=R*px*s;cv.style.width=cols*px+'px';cv.style.height=R*px+'px'
+  const g=cv.getContext('2d');g.scale(s,s)
+  const box=(x,y,a,sz=1)=>{g.fillStyle=`rgba(247,147,26,${a})`;const o=(1-sz)*px/2;g.fillRect(x*px+o+.5,y*px+o+.5,px*sz-1,px*sz-1)}
+  const bottom=[];for(let x=0;x<cols;x++){bottom[x]=-1;for(let y=0;y<8;y++)if(W[y][x]==='X')bottom[x]=y}
+  for(let y=0;y<8;y++)for(let x=0;x<cols;x++)if(W[y][x]==='X')box(x,y,1)
+  for(let x=0;x<cols;x++){ if(bottom[x]<0)continue
+    if(rnd()<.25)continue
+    const len=1+Math.floor(rnd()*rows*0.9); let y=bottom[x]+1
+    for(let i=0;i<len;i++,y++){ if(y>=R)break; const a=Math.max(.08,.85-i/len*.8); box(x,y,a,i>len-3?.55:1) }
+    // a few loose pixels further down
+    if(rnd()<.6){const yy=y+1+Math.floor(rnd()*3); if(yy<R) box(x,yy,.12,.45)}
+  }
+}
+melt('bw',34,6)
+seed=21; melt('aw',30,7)
+// decay plot: 1 unit held still for 12 months, stepped pixels
+const cv=document.getElementById('plot'),w=760,h=110,s=2;cv.width=w*s;cv.height=h*s;cv.style.width=w+'px';cv.style.height=h+'px'
+const g=cv.getContext('2d');g.scale(s,s);g.font='500 12px "Geist Mono"';
+
+const px=8,n=Math.floor((w-120)/px)
+for(let i=0;i<n;i++){const t=i/n*12,v=Math.exp(Math.log(.99)*t),y=22+(1-v)/(1-Math.pow(.99,12))*60; g.fillStyle=i%2?'#f7931a':'rgba(247,147,26,.85)';g.fillRect(i*px,Math.round(y/px*2)/2*px,px-1,px-1)}
+
+</script></body></html>

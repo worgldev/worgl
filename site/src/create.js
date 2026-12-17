@@ -54,7 +54,7 @@ $('#file').onchange = () => {
   r.readAsDataURL(f)
 }
 for (const id of ['name', 'symbol', 'melt', 'buy', 'commons', 'coin', 'desc']) $('#' + id).addEventListener('input', update)
-$('#symbol').addEventListener('input', () => { $('#symbol').value = $('#symbol').value.toUpperCase().replace(/[^A-Z0-9]/g, '') })
+$('#symbol').addEventListener('input', () => { $('#symbol').value = $('#symbol').value.replace(/[^A-Za-z0-9]/g, '') })
 
 let t0 = performance.now()
 function update() {

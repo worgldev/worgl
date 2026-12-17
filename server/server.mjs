@@ -180,7 +180,7 @@ const clip = (s, n) => String(s || '').trim().slice(0, n)
 app.post('/api/launch', wrap(async (req, res) => {
   const b = req.body || {}
   if (!isAddr(b.wallet)) return bad(res, 'connect your wallet')
-  const name = clip(b.name, 32), symbol = clip(b.symbol, 10).toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const name = clip(b.name, 32), symbol = clip(b.symbol, 10).replace(/[^A-Za-z0-9]/g, '')
   if (!name || !symbol) return bad(res, 'name and ticker are required')
   if (Buffer.byteLength(name) > 32) return bad(res, 'name is too long')
   const meltPct = Number(b.meltPct)

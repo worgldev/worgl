@@ -1,0 +1,29 @@
+[
+  {
+    "created_at": "2026-12-17T22:38:59.007273Z",
+    "display_name": "Nano Banana Pro",
+    "id": "5f0ddc95-86d0-4d7b-8333-24a1f6d619f0",
+    "job_type": "nano_banana_pro",
+    "min_result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/hf_20261217_223859_5f0ddc95-86d0-4d7b-8333-24a1f6d619f0_min.webp",
+    "params": {
+      "application": null,
+      "aspect_ratio": "21:9",
+      "batch_size": 1,
+      "height": 2688,
+      "input_image": null,
+      "input_images": [
+        {
+          "id": "e41fec26-8bb2-48d6-8e8c-6210b15c2718",
+          "type": "media_input",
+          "url": "https://d2ol7oe51mr4n9.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/e41fec26-8bb2-48d6-8e8c-6210b15c2718.png"
+        }
+      ],
+      "prompt": "Cinematic 35mm still, ultra wide. A tall stack of orange wax coins, each stamped with a blocky black pixel W, on dark slate. The top coins are crisp; the lower ones are slowly melting and flowing outward into a thin glossy orange stream that runs across the frame toward the left, where it splits into many tiny rivulets like a branching network. Warm amber rim light, deep charcoal background, shallow depth of field, film grain, luxury editorial, minimal. No text.",
+      "resolution": "4k",
+      "surface": null,
+      "width": 6336
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/hf_20261217_223859_5f0ddc95-86d0-4d7b-8333-24a1f6d619f0.png",
+    "status": "completed"
+  }
+]

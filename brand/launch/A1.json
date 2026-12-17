@@ -1,0 +1,23 @@
+[
+  {
+    "created_at": "2026-12-17T22:38:58.092237Z",
+    "display_name": "Nano Banana Pro",
+    "id": "7e3c73a2-b5d3-4974-b50d-7296a5995ab7",
+    "job_type": "nano_banana_pro",
+    "min_result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/hf_20261217_223858_7e3c73a2-b5d3-4974-b50d-7296a5995ab7_min.webp",
+    "params": {
+      "application": null,
+      "aspect_ratio": "21:9",
+      "batch_size": 1,
+      "height": 2688,
+      "input_image": null,
+      "input_images": [],
+      "prompt": "Cinematic 35mm still, ultra wide. Overhead close view of a 1932 Austrian stamp scrip banknote, aged cream paper with fine engraved borders and a grid of twelve small monthly stamp boxes, eight boxes filled with small orange stamps, four empty. It lies on a dark walnut desk beside a modern black mechanical keyboard whose edge is lit by a faint warm screen glow. Warm amber practical light, shallow depth of field, rich shadows, subtle grain, museum-quality editorial photography. No readable text, no logos.",
+      "resolution": "4k",
+      "surface": null,
+      "width": 6336
+    },
+    "result_url": "https://d8j0ntlcm91z4.cloudfront.net/user_3FeSX90x7xZ8W16E1L6ucmPrlB6/hf_20261217_223858_7e3c73a2-b5d3-4974-b50d-7296a5995ab7.png",
+    "status": "completed"
+  }
+]
