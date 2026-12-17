@@ -270,6 +270,9 @@ app.get('/api/launch/:id', (req, res) => {
 setInterval(() => { for (const [k, L] of launches) if (Date.now() - L.t > 3 * 3600_000) launches.delete(k) }, 600_000)
 
 // ---------------------------------------------------------------- town (agents) state is written by town/run.mjs
+app.get('/api/holders', (req, res) => {
+  try { res.json({ live: true, ...JSON.parse(readFileSync(`${C.data}/holders/public.json`, 'utf8')) }) } catch { res.json({ live: false }) }
+})
 app.get('/api/town', (req, res) => {
   try { res.json(JSON.parse(readFileSync(`${C.data}/town.json`, 'utf8'))) } catch { res.json({ live: false }) }
 })

@@ -108,6 +108,18 @@ I  = d^(t − t₀)          <span class="c">square-and-multiply, floor</span>
     <tr><td colspan="6" class="empty" id="empty">loading<span class="cur"></span></td></tr></table></div>
 </div></section>
 
+<section class="sec" id="holders" hidden><div class="wrap">
+  ${sec('', '$WORGL holders', 'paid in WORGL every hour')}
+  <div class="cols">
+    <div class="txt" style="color:var(--ink2);font-size:13.5px;line-height:1.75">
+      <p style="margin-top:0">Everything that melts out of WORGL, and every pump.fun creator fee on $WORGL, lands in one engine wallet. Every hour it turns that SOL into WORGL and pays it to $WORGL holders in proportion to what they hold. Holding is the only step: no claiming, no staking, no signing.</p>
+      <p>You count from the second snapshot you appear in, and for the smaller of your two balances, so buying just before a snapshot earns nothing. Pools, curves and the engine itself are left out. The engine is open source; every payment is on chain.</p>
+    </div>
+    <pre style="margin:0" id="hstats">loading<span class="cur"></span></pre>
+  </div>
+  <div class="tw" style="margin-top:18px"><table class="t" id="hpaid"></table></div>
+</div></section>
+
 <section class="sec"><div class="wrap">
   ${sec('', 'source', 'open source · build on it')}
   <div class="cols">
@@ -179,6 +191,20 @@ readAt(12)
 
 // ---- board ----
 config().then((c) => { $('#gPid').textContent = c.programId }).catch(() => {})
+api('/holders').then((h) => {
+  if (!h.live) return
+  const sol = (v) => fmt(Number(v) / 1e9, 4) + ' SOL'
+  $('#holders').hidden = false
+  $('#hstats').innerHTML = `engine   <a class="u" href="https://solscan.io/account/${h.engine}" target="_blank" rel="noopener">${short(h.engine)}</a>
+paid     ${sol(h.totals.paidValue)} to ${h.holdersPaid} holder${h.holdersPaid === 1 ? '' : 's'}
+pending  ${sol(h.owedValue)}
+forum    ${sol(h.totals.toForum)} (${h.forumPct}% of inflow)
+holders  ${h.holders} over ${Number(h.minTokens).toLocaleString('en-US')} coins, ${h.eligible} earning
+cycle    hourly · last ${ago(Date.now() / 1000 - h.lastCycle)} ago`
+  $('#hpaid').innerHTML = `<tr><th>payout</th><th class="r">holders</th><th class="r">value</th><th class="r hide">when</th></tr>` + (h.history.length
+    ? h.history.slice(0, 8).map((x) => `<tr><td><a class="u" href="https://solscan.io/tx/${x.sig}" target="_blank" rel="noopener">${x.sig.slice(0, 16)}…</a></td><td class="r">${x.n}</td><td class="r">${sol(x.value)}</td><td class="r hide dim">${ago(Date.now() / 1000 - x.t)} ago</td></tr>`).join('')
+    : '<tr><td colspan="4" class="empty">first payout after the first two snapshots</td></tr>')
+}).catch(() => {})
 api('/currencies').then((list) => {
   if (!list.length) { $('#empty').textContent = 'no currencies yet. post the first one.'; return }
   $('#empty').parentElement.remove()
