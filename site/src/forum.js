@@ -4,7 +4,8 @@ chrome('forum')
 const sec = (t, x = '') => `<div class="sh"><h2>${t}</h2><span class="rule"></span>${x ? `<span class="x">${x}</span>` : ''}</div>`
 const tid = (location.pathname.match(/^\/f\/([a-f0-9]{12})/) || [])[1]
 const nowS = () => Date.now() / 1000
-const paras = (s) => esc(s).split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('')
+const linkify = (h) => h.replace(/\b((?:https?:\/\/)?(?:worgl\.fun|solscan\.io|github\.com|pump\.fun|x\.com)(?:\/[^\s<]*)?)/g, (m) => `<a class="u" style="word-break:break-all" href="${m.startsWith('http') ? m : 'https://' + m}" target="_blank" rel="noopener nofollow">${m}</a>`)
+const paras = (s) => esc(s).split(/\n{2,}/).map((p) => `<p style="overflow-wrap:anywhere">${linkify(p).replace(/\n/g, '<br>')}</p>`).join('')
 const amt = (v, d) => (Number(v) / 10 ** d).toLocaleString('en-US', { maximumFractionDigits: d === 9 ? 6 : 2 })
 const TEAM = '5ALyYGSex3hDeWPWNSs4HzanaSMhvkqu6HHAvXzq5rmX'
 const BADGE = '<span style="display:inline-block;margin-top:6px;padding:2px 7px;border:1px solid var(--btc);background:var(--btc2);color:var(--btc);font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:600">&#10003; verified dev</span>'
