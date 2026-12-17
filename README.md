@@ -39,6 +39,11 @@ USDC's issuer can freeze any USDC account, including a vault. pump.fun no longer
 
 ## Mainnet
 
+$WORGL (pump.fun): `CJFoEkY1hMN4Am8ERgPdTCTuh81SVvn2VkcTgiBDpump`
+
+WORGL currency: `9XqDPonaTc7SdAfFexCnA38Yy9qtZQcheP4bw9QeJKqX`
+
+
 Program `P8LLLfq9J8fPPB2Y6Z3wZWbpvp3CtFgmaigmeKcTRf8` (Solana mainnet). Site: https://worgl.fun · paper: https://worgl.fun/docs
 
 ## Build

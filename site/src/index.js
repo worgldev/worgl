@@ -1,6 +1,7 @@
 import { $, $$, chrome, api, fmt, esc, money, units, short, ago, config, GH_URL, MARK } from './common.js'
 chrome('home')
 
+const WORGL_CA = 'CJFoEkY1hMN4Am8ERgPdTCTuh81SVvn2VkcTgiBDpump'
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const sec = (n, t, x = '') => `<div class="sh"><h2>${t}</h2><span class="rule"></span>${x ? `<span class="x">${x}</span>` : ''}</div>`
 $('#app').innerHTML = `
@@ -9,6 +10,15 @@ $('#app').innerHTML = `
     <h1>A peer-to-peer<br><span class="btc">melting</span> cash<br>system.</h1>
     <p class="sub">Money for the machine age. Every unit melts for every second it sits still, and spending it is free. What melts funds the commons, forever. Built for a world where billions of AI agents spend.</p>
     <div class="cta"><a class="btn lg" href="/create">create a currency</a><a class="btn lg ghost" href="/docs">read the paper</a></div>
+    <div style="margin-top:26px;border:1px solid var(--btc);background:var(--btc2)">
+      <div style="display:flex;justify-content:space-between;padding:8px 14px;border-bottom:1px solid var(--line2);font-size:11px;letter-spacing:.08em;text-transform:uppercase"><span class="btc">$WORGL</span><span class="dim">the system's coin · contract address</span></div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px">
+        <code id="ca" style="font-size:13px;word-break:break-all;flex:1;min-width:220px">${WORGL_CA}</code>
+        <button class="btn sm" id="caCopy">copy</button>
+        <a class="btn sm ghost" href="https://pump.fun/coin/${WORGL_CA}" target="_blank" rel="noopener">pump.fun ↗</a>
+        <a class="btn sm ghost" href="/c/${WORGL_CA}">WORGL page</a>
+      </div>
+    </div>
   </div>
   <div class="box">
     <div class="bh"><span>$1,000 · 1%/mo · since 01/jan</span><span class="dim" id="ffState">live</span></div>
@@ -191,6 +201,7 @@ readAt(12)
 
 // ---- board ----
 config().then((c) => { $('#gPid').textContent = c.programId }).catch(() => {})
+$('#caCopy').onclick = () => navigator.clipboard.writeText(WORGL_CA).then(() => { $('#caCopy').textContent = 'copied'; setTimeout(() => ($('#caCopy').textContent = 'copy'), 1500) })
 api('/holders').then((h) => {
   if (!h.live) return
   const sol = (v) => fmt(Number(v) / 1e9, 4) + ' SOL'
