@@ -18,7 +18,7 @@ import { C, E } from '../server/config.mjs'
 import { conn, pk, pack, cu, mustSim, sendUntilDone, sigState, sleep } from '../server/chain.mjs'
 
 const DIR = `${C.data}/holders`; mkdirSync(DIR, { recursive: true })
-const KEY = `${C.data}/holders-engine.json`, FILE = `${DIR}/state.json`, PUB = `${DIR}/public.json`, HALT = `${DIR}/HALT`
+const KEY = `${C.data}/holders-engine.json`, FILE = `${DIR}/state.json`, PUB = `${DIR}/public.json`, HALT = E.HOLDERS_HALT_FILE || `${DIR}/HALT`
 const COIN = E.HOLDERS_COIN, CURRENCY = E.HOLDERS_CURRENCY
 const CYCLE = Number(E.HOLDERS_CYCLE_SEC || 3600)
 const FORUM_PCT = BigInt(E.HOLDERS_FORUM_PCT ?? 20), TREASURY_PCT = BigInt(E.HOLDERS_TREASURY_PCT ?? 10), FEES_TREASURY_PCT = BigInt(E.HOLDERS_FEES_TREASURY_PCT ?? 0) // set = TREASURY_PCT when the coin sends 100% of fees here // holders get the rest (70)
@@ -26,6 +26,7 @@ const MIN_HOLD = BigInt(E.HOLDERS_MIN_TOKENS || 200_000) // whole coins, fallbac
 const MIN_USD = Number(E.HOLDERS_MIN_USD || 10) // must hold at least this much $WORGL to earn
 const PAY_MINUTE = Number(E.HOLDERS_PAY_MINUTE ?? 21), LEAD_SEC = Number(E.HOLDERS_LEAD_SEC || 600) // snapshot 10 min before paying
 const RESERVE = Number(E.HOLDERS_RESERVE_LAMPORTS || 30_000_000) // kept for fees + new accounts
+const DEPOSIT_MAX = E.HOLDERS_DEPOSIT_MAX_LAMPORTS ? BigInt(E.HOLDERS_DEPOSIT_MAX_LAMPORTS) : null // one-off partial release: cap on fee SOL deposited this run
 const PAY_MIN_NEW = BigInt(E.HOLDERS_PAY_MIN_NEW || 5_000_000) // lamports of value, first payment (opens an account)
 const PAY_MIN = BigInt(E.HOLDERS_PAY_MIN || 1_000_000)
 const EXCLUDE = new Set((E.HOLDERS_EXCLUDE || '').split(',').filter(Boolean))
@@ -108,7 +109,8 @@ async function deposit(cur) {
   const u = ENGINE.publicKey, bk = W.backingAccount(u, W.WSOL), sh = W.sharesAccount(u, cur.shareMint)
   const tb = W.backingAccount(W.TREASURY, W.WSOL)
   const sol = await conn.getBalance(u), melt = await tokBal(bk, TOKEN_PROGRAM_ID) // collect pays melt as wSOL
-  const fees = BigInt(Math.max(0, sol - RESERVE)) // native SOL above the reserve = coin fees
+  let fees = BigInt(Math.max(0, sol - RESERVE)) // native SOL above the reserve = coin fees
+  if (DEPOSIT_MAX !== null && fees > DEPOSIT_MAX) fees = DEPOSIT_MAX // the rest stays in the engine
   const toTreasury = (melt * TREASURY_PCT) / 100n + (fees * FEES_TREASURY_PCT) / 100n
   const amount = fees + melt - toTreasury
   if (amount < 1_000_000n) return { got: 0n, forum: 0n }
