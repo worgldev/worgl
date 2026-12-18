@@ -356,7 +356,10 @@ export function socialRoutes(app, { wrap, bad, isAddr }) {
     const after = Number(req.query.after || 0)
     const msgs = (after ? db.chat.filter((m) => m.id > after) : db.chat.slice(-80)).slice(-200)
     const t = now(), online = new Set(Object.entries(seen).filter(([, s]) => t - s < 90).map(([w]) => w))
-    res.json({ msgs, people: people([...msgs.map((m) => m.wallet), ...online]), online: [...online] })
+    const drops = {}
+    for (const m of after ? msgs : db.chat.slice(-200)) if (m.drop && db.drops?.[m.drop]) drops[m.drop] = dropView(db.drops[m.drop])
+    for (const d of Object.values(db.drops || {})) if (!d.hidden && (d.state === 'live' || now() - d.t < 3600)) drops[d.id] = dropView(d) // keep counters fresh
+    res.json({ msgs, people: people([...msgs.map((m) => m.wallet), ...online, ...Object.values(drops).flatMap((d) => d.claims.map((c) => c.w))]), online: [...online], drops })
   })
   const seen = {}
   app.post('/api/chat/ping', (req, res) => { const w = sessionWallet(req); if (w) seen[w] = now(); res.json({ ok: true }) })
@@ -451,6 +454,118 @@ export function socialRoutes(app, { wrap, bad, isAddr }) {
     if (!t.raw) return bad(res, 'transaction too large')
     await mustSim(t.t, 'claim')
     res.json({ tx: b64(t.raw), lvbh: lastValidBlockHeight, value: String(st.value) })
+  }))
+
+  // ---------------------------------------------------------------- drops: WORGL dropped into the chat, first N people grab a share
+  // Each drop is its own server-held key (data/drops/<id>.json, 600). The dropper funds it with WORGL + gas; every claim is
+  // paid and signed by the drop key itself. Claims run one at a time; a claim is written down before it is sent.
+  db.drops ||= {}
+  const DROPS = `${C.data}/drops`; mkdirSync(DROPS, { recursive: true, mode: 0o700 })
+  const dropKey = (id) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(`${DROPS}/${id}.json`, 'utf8'))))
+  let dq = Promise.resolve()
+  const serial = (fn) => { const r = dq.then(fn, fn); dq = r.catch(() => {}); return r }
+  const dropView = (d) => d && ({ id: d.id, creator: d.creator, amount: d.amount, count: d.count, holdersOnly: d.holdersOnly, state: d.state, claims: d.claims.filter((c) => c.ok).map((c) => ({ w: c.w, v: c.v })) })
+  async function dropTx(d, { to, take, finish }) {
+    const kp = dropKey(d.id), u = kp.publicKey
+    const ca = hireCurrency(), cur = await W.getCurrency(conn, pk(ca))
+    const ata = W.sharesAccount(u, cur.shareMint)
+    const ai = await conn.getAccountInfo(ata)
+    const have = ai ? unpackAccount(ata, ai, TOKEN_2022_PROGRAM_ID).amount : 0n
+    const lam = BigInt(await conn.getBalance(u))
+    const rentAta = BigInt(await conn.getMinimumBalanceForRentExemption(ai ? ai.data.length : 170))
+    const ixs = [ComputeBudgetProgram.setComputeUnitLimit({ units: 120_000 })]
+    let spent = CASH_FEE, shares = take === 'all' ? have : take
+    if (shares > have) shares = have
+    if (shares > 0n) {
+      const dest = W.sharesAccount(pk(to), cur.shareMint)
+      if (!(await conn.getAccountInfo(dest))) spent += rentAta
+      ixs.push(createAssociatedTokenAccountIdempotentInstruction(u, dest, pk(to), cur.shareMint, TOKEN_2022_PROGRAM_ID),
+        createTransferCheckedInstruction(ata, cur.shareMint, dest, u, shares, cur.decimals, [], TOKEN_2022_PROGRAM_ID))
+    }
+    if (finish) { // close the drop: account rent and leftover gas go back to the dropper
+      const back = pk(d.creator)
+      if (ai) ixs.push(createCloseAccountInstruction(ata, back, u, [], TOKEN_2022_PROGRAM_ID))
+      const sweep = lam - spent
+      if (sweep < 0n) throw Object.assign(new Error('drop is out of gas'), { status: 400 })
+      if (sweep > 0n) ixs.push(SystemProgram.transfer({ fromPubkey: u, toPubkey: back, lamports: sweep }))
+    } else if (lam - spent < BigInt(await conn.getMinimumBalanceForRentExemption(0))) throw Object.assign(new Error('drop is out of gas'), { status: 400 })
+    ixs.push(new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl drop ${d.id}`) }))
+    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
+    const t = pack(u, blockhash, ixs, [kp])
+    if (!t.raw) throw new Error('transaction too large')
+    await mustSim(t.t, 'drop')
+    return { raw: t.raw, lvbh: lastValidBlockHeight, value: W.valueOf(shares, W.currencyIndex(cur, now())) }
+  }
+  app.post('/api/drop/create', wrap(async (req, res) => {
+    const w = sessionWallet(req); if (!w) return res.status(401).json({ error: 'sign in first' })
+    limit(`dc:${w}`, 20, 3600)
+    const count = Math.floor(Number(req.body?.count)), amount = String(Math.floor(Number(req.body?.amount) || 0))
+    if (!(count >= 1 && count <= 100)) return bad(res, 'between 1 and 100 people')
+    if (BigInt(amount) < 1_000_000n * BigInt(count)) return bad(res, 'at least 0.001 WORGL per person')
+    const kp = Keypair.generate(), id = randomBytes(6).toString('hex')
+    writeFileSync(`${DROPS}/${id}.json`, JSON.stringify([...kp.secretKey]), { mode: 0o600 })
+    const r170 = BigInt(await conn.getMinimumBalanceForRentExemption(170)), r0 = BigInt(await conn.getMinimumBalanceForRentExemption(0))
+    const gas = BigInt(count) * (CASH_FEE + r170 + 2000n) + CASH_FEE * 2n + r0 + 20_000n
+    const b = await buildPayment({ payer: w, to: kp.publicKey.toBase58(), amount, gas, label: 'drop' })
+    db.drops[id] = { id, pub: kp.publicKey.toBase58(), creator: w, amount, count, holdersOnly: !!req.body?.holdersOnly, gas: String(gas), state: 'pending', claims: [], t: now() }
+    save()
+    res.json({ id, tx: b64(b.t.raw), lvbh: b.lvbh, gas: String(gas) })
+  }))
+  app.post('/api/drop/confirm', wrap(async (req, res) => {
+    const w = sessionWallet(req), d = db.drops[req.body?.id]
+    if (!d || d.creator !== w) return bad(res, 'no such drop')
+    if (d.state !== 'pending') return res.json(dropView(d))
+    const ca = hireCurrency(), cur = await W.getCurrency(conn, pk(ca)), ata = W.sharesAccount(pk(d.pub), cur.shareMint)
+    const ai = await conn.getAccountInfo(ata)
+    const have = ai ? unpackAccount(ata, ai, TOKEN_2022_PROGRAM_ID).amount : 0n
+    if (have === 0n || BigInt(await conn.getBalance(pk(d.pub))) < BigInt(d.gas)) return bad(res, 'the drop is not funded yet, try again in a few seconds')
+    d.state = 'live'
+    const m = { id: ++chatSeq, t: now(), wallet: w, text: '', drop: d.id }
+    db.chat.push(m); save()
+    res.json(dropView(d))
+  }))
+  app.post('/api/drop/claim', wrap(async (req, res) => {
+    const w = sessionWallet(req); if (!w) return res.status(401).json({ error: 'sign in to claim' })
+    limit(`dl:${w}`, 30, 3600)
+    const r = await serial(async () => {
+      const d = db.drops[req.body?.id]
+      if (!d || d.state !== 'live') return { error: 'this drop is over' }
+      if (d.creator === w) return { error: 'you made this drop' }
+      if (d.claims.some((c) => c.w === w)) return { error: 'you already grabbed this one' }
+      if (d.holdersOnly && !isHolder(w)) return { error: 'this drop is for $WORGL holders ($10+ at the last snapshot)' }
+      const left = d.count - d.claims.filter((c) => c.ok).length
+      if (left <= 0) return { error: 'all gone' }
+      const ca = hireCurrency(), cur = await W.getCurrency(conn, pk(ca))
+      const dAta = W.sharesAccount(pk(d.pub), cur.shareMint), ai = await conn.getAccountInfo(dAta)
+      const have = ai ? unpackAccount(dAta, ai, TOKEN_2022_PROGRAM_ID).amount : 0n
+      if (have === 0n) return { error: 'all gone' }
+      const last = left === 1
+      const take = last ? 'all' : have / BigInt(left)
+      const t = await dropTx(d, { to: w, take, finish: last })
+      const c = { w, t: now(), sig: sigOf(t.raw), v: String(t.value), ok: false }
+      d.claims.push(c); save() // written down before sending: never paid twice
+      const s = await sendUntilDone(t.raw, t.lvbh)
+      if (s.state !== 'landed') { d.claims = d.claims.filter((x) => x !== c); save(); return { error: `the transaction ${s.state}, try again` } }
+      c.ok = true; if (last) d.state = 'done'; save()
+      return { ok: true, value: c.v, sig: c.sig, drop: dropView(d) }
+    })
+    if (r.error) return bad(res, r.error)
+    res.json(r)
+  }))
+  app.post('/api/drop/end', wrap(async (req, res) => {
+    const w = sessionWallet(req)
+    const r = await serial(async () => {
+      const d = db.drops[req.body?.id]
+      if (!d || d.creator !== w) return { error: 'no such drop' }
+      if (d.state === 'done') return { error: 'already over' }
+      const t = await dropTx(d, { to: d.creator, take: 'all', finish: true })
+      const s = await sendUntilDone(t.raw, t.lvbh)
+      if (s.state !== 'landed') return { error: `the transaction ${s.state}, try again` }
+      d.state = 'done'; d.ended = { t: now(), sig: s.sig, v: String(t.value) }; save()
+      return { ok: true, drop: dropView(d) }
+    })
+    if (r.error) return bad(res, r.error)
+    res.json(r)
   }))
 
   // Solana Pay transaction request: QR = solana:<url-encoded https://worgl.fun/api/sp?to=..&amount=..&settle=..&note=..&ref=..>
