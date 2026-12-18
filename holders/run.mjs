@@ -236,7 +236,7 @@ function publish(cur, extra) {
   writeFileSync(PUB + '.tmp', JSON.stringify({
     t: now(), engine: ENGINE.publicKey.toBase58(), coin: COIN, currency: CURRENCY, cycleSec: CYCLE, minTokens: MIN_HOLD.toString(), forumPct: Number(FORUM_PCT), treasuryPct: Number(TREASURY_PCT), holdersPct: 100 - Number(FORUM_PCT) - Number(TREASURY_PCT),
     totals: S.totals, holdersPaid: Object.keys(S.paid).length, owedValue: W.valueOf(owedSum(), I).toString(), cycles: S.cycles,
-    history: S.history.slice(0, 30), top, rounds: (S.rounds || []).slice(0, 48).map((r, i) => (i < 3 ? r : { ...r, to: undefined, sigs: r.sigs.slice(0, 3) })),
+    history: S.history.slice(0, 30), top, rounds: (S.rounds || []).map((r, i) => (i < 3 ? r : { ...r, to: undefined, sigs: r.sigs.slice(0, 3) })),
     owedHolders: Object.keys(S.owed).length, payMinute: PAY_MINUTE, leadSec: LEAD_SEC, minUsd: MIN_USD, ...extra,
   }))
   renameSync(PUB + '.tmp', PUB)
@@ -269,7 +269,7 @@ async function pay() {
   } finally {
     const to = Object.entries(round.to).sort((a, b) => (BigInt(b[1]) > BigInt(a[1]) ? 1 : -1))
     if (to.length) {
-      S.rounds = [{ t: round.t, holders: to.length, txs: round.txs, value: to.reduce((a, [, v]) => a + BigInt(v), 0n).toString(), sigs: round.sigs, to, snapshot: round.snapshot, eligible: round.eligible }, ...(S.rounds || [])].slice(0, 72)
+      S.rounds = [{ t: round.t, holders: to.length, txs: round.txs, value: to.reduce((a, [, v]) => a + BigInt(v), 0n).toString(), sigs: round.sigs, to, snapshot: round.snapshot, eligible: round.eligible }, ...(S.rounds || [])].map((r, i) => (i < 5 ? r : { ...r, to: undefined, sigs: r.sigs.slice(0, 3) })) // every round kept, recipients for the last 5
       save()
     }
     round = null
