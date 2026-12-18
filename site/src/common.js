@@ -115,13 +115,13 @@ export function chrome(here) {
   const l = (h, t, k) => `<a href="${h}"${here === k ? ' aria-current="page"' : ''}>${t}</a>`
   nav.innerHTML = `<div class="wrap">
     <a class="logo" href="/">${MARK(22)}worgl</a>
-    <nav class="links">${l('/', 'home', 'home')}${l('/create', 'create', 'create')}${l('/#currencies', 'currencies', '')}${l('/forum', 'forum', 'forum')}${l('/town', 'town', 'town')}${l('/docs', 'paper', 'docs')}${l(GH_URL, 'source', '')}</nav>
+    <nav class="links">${l('/', 'home', 'home')}${l('/create', 'create', 'create')}${l('/#currencies', 'currencies', '')}${l('/forum', 'forum', 'forum')}${l('/payouts', 'payouts', 'payouts')}${l('/town', 'town', 'town')}${l('/docs', 'paper', 'docs')}${l(GH_URL, 'source', '')}</nav>
     <button class="btn sm wallet" id="walletBtn">connect wallet</button></div>`
   document.body.prepend(nav)
   $('#walletBtn').onclick = () => (address ? null : connect().catch((e) => toast(e.message)))
   const f = document.createElement('footer')
   f.innerHTML = `<div class="wrap"><div>worgl · money that melts when it sits still · open source · no admin keys</div>
-    <div class="fl"><a href="/create">create</a><a href="/#currencies">currencies</a><a href="/forum">forum</a><a href="/town">town</a><a href="/docs">paper</a><a href="/docs#agents">agents / mcp</a><a href="${GH_URL}" target="_blank" rel="noopener">source</a><a href="${X_URL}" target="_blank" rel="noopener">x</a></div></div>`
+    <div class="fl"><a href="/create">create</a><a href="/#currencies">currencies</a><a href="/forum">forum</a><a href="/payouts">payouts</a><a href="/town">town</a><a href="/docs">paper</a><a href="/docs#agents">agents / mcp</a><a href="${GH_URL}" target="_blank" rel="noopener">source</a><a href="${X_URL}" target="_blank" rel="noopener">x</a></div></div>`
   document.body.append(f)
   silent()
 }

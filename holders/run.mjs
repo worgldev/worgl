@@ -24,7 +24,7 @@ const CYCLE = Number(E.HOLDERS_CYCLE_SEC || 3600)
 const FORUM_PCT = BigInt(E.HOLDERS_FORUM_PCT ?? 20), TREASURY_PCT = BigInt(E.HOLDERS_TREASURY_PCT ?? 10), FEES_TREASURY_PCT = BigInt(E.HOLDERS_FEES_TREASURY_PCT ?? 0) // set = TREASURY_PCT when the coin sends 100% of fees here // holders get the rest (70)
 const MIN_HOLD = BigInt(E.HOLDERS_MIN_TOKENS || 200_000) // whole coins, fallback when no price
 const MIN_USD = Number(E.HOLDERS_MIN_USD || 10) // must hold at least this much $WORGL to earn
-const PAY_MINUTE = Number(E.HOLDERS_PAY_MINUTE ?? 21), LEAD_SEC = Number(E.HOLDERS_LEAD_SEC || 300) // snapshot 5 min before paying
+const PAY_MINUTE = Number(E.HOLDERS_PAY_MINUTE ?? 21), LEAD_SEC = Number(E.HOLDERS_LEAD_SEC || 600) // snapshot 10 min before paying
 const RESERVE = Number(E.HOLDERS_RESERVE_LAMPORTS || 30_000_000) // kept for fees + new accounts
 const PAY_MIN_NEW = BigInt(E.HOLDERS_PAY_MIN_NEW || 5_000_000) // lamports of value, first payment (opens an account)
 const PAY_MIN = BigInt(E.HOLDERS_PAY_MIN || 1_000_000)
@@ -77,6 +77,7 @@ function applyPaid(p) {
     S.paid[w] = (BigInt(S.paid[w] || 0) + BigInt(value)).toString()
     add('paidValue', value)
   }
+  if (round) { round.txs++; round.sigs.push(p.sig); for (const [w, , v] of p.items) round.to[w] = (BigInt(round.to[w] || 0) + BigInt(v)).toString() }
   S.history.unshift({ t: now(), sig: p.sig, n: p.items.length, value: p.items.reduce((a, x) => a + BigInt(x[2]), 0n).toString() })
   S.history = S.history.slice(0, 200)
 }
@@ -235,7 +236,8 @@ function publish(cur, extra) {
   writeFileSync(PUB + '.tmp', JSON.stringify({
     t: now(), engine: ENGINE.publicKey.toBase58(), coin: COIN, currency: CURRENCY, cycleSec: CYCLE, minTokens: MIN_HOLD.toString(), forumPct: Number(FORUM_PCT), treasuryPct: Number(TREASURY_PCT), holdersPct: 100 - Number(FORUM_PCT) - Number(TREASURY_PCT),
     totals: S.totals, holdersPaid: Object.keys(S.paid).length, owedValue: W.valueOf(owedSum(), I).toString(), cycles: S.cycles,
-    history: S.history.slice(0, 30), top, ...extra,
+    history: S.history.slice(0, 30), top, rounds: (S.rounds || []).slice(0, 48).map((r, i) => (i < 3 ? r : { ...r, to: undefined, sigs: r.sigs.slice(0, 3) })),
+    owedHolders: Object.keys(S.owed).length, payMinute: PAY_MINUTE, leadSec: LEAD_SEC, minUsd: MIN_USD, ...extra,
   }))
   renameSync(PUB + '.tmp', PUB)
 }
@@ -256,11 +258,22 @@ async function prepare(payAt) {
   last = { holders: Object.keys(snap.holders).length, eligible: a.eligible, minTokens: snap.minTokens, minUsd: MIN_USD, price: snap.price, lastSnapshot: now(), nextPay: Math.floor(payAt / 1000) }
   publish(cur, last)
 }
+let round = null
 async function pay() {
   if (existsSync(HALT)) return log('HALT file present, skipping payout')
   const cur = await getCur()
-  await resolvePending()
-  await payout(cur)
+  round = { t: now(), txs: 0, sigs: [], to: {}, snapshot: S.prev ? { t: S.prev.t, holders: Object.keys(S.prev.holders).length, minTokens: S.prev.minTokens, price: S.prev.price } : null, eligible: last.eligible ?? null }
+  try {
+    await resolvePending()
+    await payout(cur)
+  } finally {
+    const to = Object.entries(round.to).sort((a, b) => (BigInt(b[1]) > BigInt(a[1]) ? 1 : -1))
+    if (to.length) {
+      S.rounds = [{ t: round.t, holders: to.length, txs: round.txs, value: to.reduce((a, [, v]) => a + BigInt(v), 0n).toString(), sigs: round.sigs, to, snapshot: round.snapshot, eligible: round.eligible }, ...(S.rounds || [])].slice(0, 72)
+      save()
+    }
+    round = null
+  }
   last = { ...last, lastCycle: now(), nextPay: Math.floor(nextPay(Date.now() + 1000) / 1000) }
   publish(cur, last)
 }
@@ -269,6 +282,8 @@ function nextPay(from) { const d = new Date(from); d.setUTCMinutes(PAY_MINUTE, 0
 if (!COIN || !CURRENCY) { console.log('set HOLDERS_COIN and HOLDERS_CURRENCY in .env; engine wallet:', ENGINE.publicKey.toBase58()); process.exit(1) }
 log('holder payouts', { engine: ENGINE.publicKey.toBase58(), coin: COIN, currency: CURRENCY, cycle: CYCLE })
 const once = process.argv.includes('--once')
+// publish right away so the site is current after a restart
+try { const o = JSON.parse(readFileSync(PUB, 'utf8')); last = { holders: o.holders, eligible: o.eligible, minTokens: o.minTokens, price: o.price, lastSnapshot: o.lastSnapshot, lastCycle: o.lastCycle, nextPay: Math.floor(nextPay(Date.now() + 1000) / 1000) }; publish(await getCur(), last) } catch (e) { log('startup publish:', e.message) }
 // no timeout race: each step finishes before the next starts (RPC calls and sends are bounded)
 for (;;) {
   const T = once ? Date.now() : nextPay(Date.now() + 1000)
