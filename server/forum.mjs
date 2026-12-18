@@ -8,8 +8,8 @@ import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from '
 import { execFile } from 'child_process'
 import { createHash, randomBytes } from 'crypto'
 import { ed25519 } from '@noble/curves/ed25519'
-import { Keypair, PublicKey, VersionedTransaction, TransactionInstruction } from '@solana/web3.js'
-import { TOKEN_2022_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, unpackAccount } from '@solana/spl-token'
+import { Keypair, PublicKey, VersionedTransaction, TransactionInstruction, SystemProgram } from '@solana/web3.js'
+import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, createCloseAccountInstruction, unpackAccount } from '@solana/spl-token'
 import bs58 from 'bs58'
 import * as W from '../sdk/worgl.js'
 import { C, E } from './config.mjs'
@@ -373,35 +373,83 @@ export function socialRoutes(app, { wrap, bad, isAddr }) {
     res.json({ msg: m, people: people([w]) })
   }))
 
-  // send WORGL (the hire currency) to any wallet or @name: the user signs a plain transfer
+  // send WORGL to any wallet or @name. settle=sol: the payer's WORGL is cashed out and the receiver gets plain SOL, same tx.
   app.post('/api/send/build', wrap(async (req, res) => {
-    const { wallet, to: raw, amount, note } = req.body || {}
+    const { wallet, to, amount, note, settle } = req.body || {}
     if (!isAddr(wallet)) return bad(res, 'connect a wallet')
-    const k = String(raw || '').trim().replace(/^@/, '')
-    const toW = isAddr(k) ? k : byName(k)
-    if (!toW) return bad(res, 'no wallet or name like that')
-    if (toW === wallet) return bad(res, 'that is you')
-    const to = pk(toW)
-    if (!PublicKey.isOnCurve(to.toBytes())) return bad(res, 'send to a normal wallet address')
     limit(`s:${wallet}`, 30, 3600)
-    const ca = hireCurrency(); if (!ca) return bad(res, 'sending is not open yet')
-    const cur = await W.getCurrency(conn, pk(ca))
-    const value = BigInt(amount || 0)
-    if (value < (cur.decimals === 9 ? 100_000n : 10_000n)) return bad(res, 'amount too small')
-    const user = pk(wallet), shares = W.sharesFor(value, W.currencyIndex(cur, now()))
-    const from = W.sharesAccount(user, cur.shareMint), dest = W.sharesAccount(to, cur.shareMint)
-    const fi = await conn.getAccountInfo(from)
-    const have = fi ? unpackAccount(from, fi, TOKEN_2022_PROGRAM_ID).amount : 0n
-    if (have < shares) return bad(res, 'not enough WORGL in your balance')
-    const memo = clip(note, 80).replace(/[^\x20-\x7E]/g, '')
-    const ixs = [...cu(80_000),
-      createAssociatedTokenAccountIdempotentInstruction(user, dest, to, cur.shareMint, TOKEN_2022_PROGRAM_ID),
-      createTransferCheckedInstruction(from, cur.shareMint, dest, user, shares, cur.decimals, [], TOKEN_2022_PROGRAM_ID),
-      new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl send${memo ? ': ' + memo : ''}`) })]
-    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
-    const t = pack(user, blockhash, ixs)
-    if (!t.raw) return bad(res, 'transaction too large')
-    await mustSim(t.t, 'send')
-    res.json({ tx: b64(t.raw), lvbh: lastValidBlockHeight, to: toW, toName: person(toW)?.name || null })
+    const b = await buildPayment({ payer: wallet, to, amount, note, settle })
+    res.json({ tx: b64(b.t.raw), lvbh: b.lvbh, to: b.toW, toName: person(b.toW)?.name || null })
   }))
+
+  // Solana Pay transaction request: QR = solana:<url-encoded https://worgl.fun/api/sp?to=..&amount=..&settle=..&note=..&ref=..>
+  const spCors = (res) => res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET,POST,OPTIONS' })
+  app.options('/api/sp', (req, res) => { spCors(res); res.sendStatus(204) })
+  app.get('/api/sp', (req, res) => { spCors(res); res.json({ label: 'worgl pay', icon: `${C.publicUrl}/icon.svg` }) })
+  app.post('/api/sp', wrap(async (req, res) => {
+    spCors(res)
+    const payer = String(req.body?.account || '')
+    if (!isAddr(payer)) return bad(res, 'bad account')
+    limit(`sp:${payer}`, 30, 3600)
+    const q = req.query
+    const b = await buildPayment({ payer, to: q.to, amount: q.amount, note: q.note, settle: q.settle, ref: q.ref })
+    res.json({ transaction: b64(b.t.raw), message: `Pay ${b.label} ${q.settle === 'sol' ? '(they receive SOL)' : 'in WORGL'}` })
+  }))
+  // did a payment with this reference land?
+  app.get('/api/sp/status', wrap(async (req, res) => {
+    if (!isAddr(req.query.ref)) return bad(res, 'bad ref')
+    const s = await conn.getSignaturesForAddress(pk(req.query.ref), { limit: 1 }, 'confirmed')
+    res.json(s[0] && !s[0].err ? { paid: true, sig: s[0].signature } : { paid: false })
+  }))
+}
+
+// one builder for every WORGL payment (send, tip, pay link, Solana Pay QR)
+async function buildPayment({ payer, to: raw, amount, note, settle, ref }) {
+  const fail = (m) => { const e = new Error(m); e.status = 400; throw e }
+  const k = String(raw || '').trim().replace(/^@/, '')
+  let toW = null; try { new PublicKey(k); toW = k } catch { toW = byName(k) }
+  if (!toW) fail('no wallet or name like that')
+  if (toW === payer) fail('that is you')
+  const to = pk(toW)
+  if (!PublicKey.isOnCurve(to.toBytes())) fail('send to a normal wallet address')
+  const ca = hireCurrency(); if (!ca) fail('payments are not open yet')
+  const cur = await W.getCurrency(conn, pk(ca))
+  const value = BigInt(Math.floor(Number(amount || 0)) || 0)
+  if (value < (cur.decimals === 9 ? 100_000n : 10_000n)) fail('amount too small')
+  if (value > 10_000n * 10n ** BigInt(cur.decimals)) fail('amount too large')
+  const user = pk(payer)
+  const from = W.sharesAccount(user, cur.shareMint)
+  const fi = await conn.getAccountInfo(from)
+  const have = fi ? unpackAccount(from, fi, TOKEN_2022_PROGRAM_ID).amount : 0n
+  const memo = clip(note, 80).replace(/[^\x20-\x7E]/g, '')
+  const refKey = ref ? [{ pubkey: pk(String(ref)), isSigner: false, isWritable: false }] : []
+  const withRef = (ix) => { ix.keys.push(...refKey); return ix } // Solana Pay reference rides on the transfer
+  const memoIx = new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl ${settle === 'sol' ? 'pay' : 'send'}${memo ? ': ' + memo : ''}`) })
+  let ixs
+  if (settle === 'sol') {
+    if (!cur.backingMint.equals(W.WSOL)) fail('SOL settlement needs a SOL-backed currency')
+    const shares = W.sharesFor(value, W.currencyIndex(cur, now() + 90)) + 1n // a touch extra so the redeem covers the exact amount
+    if (have < shares) fail('not enough WORGL in your balance')
+    const bk = W.backingAccount(user, cur.backingMint)
+    ixs = [...cu(160_000),
+      createAssociatedTokenAccountIdempotentInstruction(user, bk, user, cur.backingMint, TOKEN_PROGRAM_ID),
+      W.redeemIx({ user, currency: pk(ca), cur, shares, minOut: value }),
+      createCloseAccountInstruction(bk, user, user, [], TOKEN_PROGRAM_ID),
+      withRef(SystemProgram.transfer({ fromPubkey: user, toPubkey: to, lamports: value })),
+      memoIx]
+  } else {
+    const shares = W.sharesFor(value, W.currencyIndex(cur, now()))
+    if (have < shares) fail('not enough WORGL in your balance')
+    const dest = W.sharesAccount(to, cur.shareMint)
+    ixs = [...cu(80_000),
+      createAssociatedTokenAccountIdempotentInstruction(user, dest, to, cur.shareMint, TOKEN_2022_PROGRAM_ID),
+      withRef(createTransferCheckedInstruction(from, cur.shareMint, dest, user, shares, cur.decimals, [], TOKEN_2022_PROGRAM_ID)),
+      memoIx]
+  }
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
+  const t = pack(user, blockhash, ixs)
+  if (!t.raw) fail('transaction too large')
+  await mustSim(t.t, 'payment')
+  const p = person(toW)
+  return { t, lvbh: lastValidBlockHeight, toW, label: p?.team ? 'worgl' : p?.name || toW.slice(0, 4) + '…' + toW.slice(-4) }
 }

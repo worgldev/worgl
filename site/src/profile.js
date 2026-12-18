@@ -1,5 +1,6 @@
 import { $, chrome, api, wallet, onWallet, signIn, signedIn, esc, toast, pixAvatar, nameTag, short, ago, fmt } from './common.js'
 import { sendBox } from './send.js'
+import { requestBox } from './paylink.js'
 chrome('profile')
 
 const sec = (t, x = '') => `<div class="sh"><h2>${t}</h2><span class="rule"></span>${x ? `<span class="x">${x}</span>` : ''}</div>`
@@ -50,9 +51,10 @@ function render() {
     ${mine ? `<div class="box"><div class="bh"><span>edit profile</span></div><div class="bb">
       <input class="input" id="nm" maxlength="20" placeholder="name (3-20 letters, numbers, _)" value="${esc(u.name || '')}" style="width:100%;margin-bottom:10px">
       <textarea class="input" id="bio" maxlength="280" rows="3" placeholder="a line about you" style="width:100%;margin-bottom:10px;resize:vertical">${esc(u.bio || '')}</textarea>
-      <button class="btn" id="sv" style="width:100%">save</button></div></div>` : '<div id="send"></div>'}
+      <button class="btn" id="sv" style="width:100%">save</button></div></div><div id="req"></div>` : '<div id="send"></div>'}
   </div>
 </div></div></section>`
+  if (mine) requestBox($('#req'), u)
   if (mine) $('#sv').onclick = async () => {
     try {
       if (!signedIn()) await signIn()

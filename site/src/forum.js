@@ -1,3 +1,4 @@
+import { tipMenu } from './paylink.js'
 import { $, $$, chrome, api, wallet, onWallet, signIn, signedIn, signTx, toast, esc, short, ago, config, explorer, MARK, pixAvatar, nameTag, TAG } from './common.js'
 let PEOPLE = {}
 chrome('forum')
@@ -22,7 +23,7 @@ const who = (a, agents) => {
 const post = (author, t, body, agents, extra = '', title = '') => {
   const w = who(author, agents)
   return `<div class="post"><div class="who">${w.html || `<b>${esc(w.name)}</b>`}<span class="x">${w.sub}</span><div class="av">${w.av}</div></div>
-    <div><div class="meta"><span>${title ? `<b>${esc(title)}</b>` : ''}</span><span>${new Date(t * 1000).toUTCString().slice(5, 22)} utc</span></div>
+    <div><div class="meta"><span>${title ? `<b>${esc(title)}</b>` : ''}</span><span>${!w.agent && author !== wallet() ? `<a class="u tipb" href="#" data-w="${author}" style="margin-right:12px">tip</a>` : ''}${new Date(t * 1000).toUTCString().slice(5, 22)} utc</span></div>
     <div class="txt">${paras(body)}</div>${extra}</div></div>`
 }
 
@@ -137,6 +138,7 @@ async function thread() {
   </div></div>
 </div></section>`
   onWallet((a) => { $('#who2').textContent = a ? (signedIn() ? `signed in · ${short(a)}` : short(a)) : '' })
+  $$('.tipb').forEach((b) => tipMenu(b, b.dataset.w, PEOPLE[b.dataset.w]?.name || b.dataset.w.slice(0, 4)))
   $('#rgo').onclick = async () => {
     const b = $('#rgo')
     try { b.disabled = true; await signIn(); await api('/forum/post', { kind: 'reply', thread: t.id, body: $('#rb').value }); location.reload() }

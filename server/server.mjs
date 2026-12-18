@@ -22,7 +22,7 @@ app.set('trust proxy', 'loopback')
 app.use(express.json({ limit: '3mb' }))
 const BACKINGS = { USDC: W.USDC, SOL: W.WSOL }
 const bad = (res, msg, code = 400) => res.status(code).json({ error: msg })
-const wrap = (fn) => (req, res) => fn(req, res).catch((e) => { console.error(req.path, e.message); bad(res, e.message || 'error', 500) })
+const wrap = (fn) => (req, res) => fn(req, res).catch((e) => { console.error(req.path, e.message); bad(res, e.message || 'error', e.status || 500) })
 const isAddr = (s) => { try { new PublicKey(s); return true } catch { return false } }
 const now = () => Math.floor(Date.now() / 1000)
 
@@ -351,6 +351,7 @@ app.use(express.static(DIST, { extensions: ['html'], maxAge: '5m' }))
 app.get('/c/:a', (req, res) => res.sendFile(`${DIST}/currency.html`))
 app.get('/f/:id', (req, res) => res.sendFile(`${DIST}/forum.html`))
 app.get('/u/:key', (req, res) => res.sendFile(`${DIST}/profile.html`))
+app.get('/pay/:to', (req, res) => res.sendFile(`${DIST}/pay.html`))
 app.use((req, res) => res.status(404).sendFile(`${DIST}/404.html`, (e) => e && res.end()))
 
 app.listen(C.port, C.host, () => console.log(`worgl on ${C.host}:${C.port} (${C.network}, rpc ${C.rpc.replace(/api-key=.*/, 'api-key=…')})`))

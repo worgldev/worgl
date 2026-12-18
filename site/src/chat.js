@@ -1,5 +1,6 @@
 import { $, chrome, api, wallet, onWallet, signIn, signedIn, esc, toast, pixAvatar, nameTag } from './common.js'
 import { sendBox } from './send.js'
+import { requestBox, tipMenu } from './paylink.js'
 chrome('chat')
 
 const sec = (t, x = '') => `<div class="sh"><h2>${t}</h2><span class="rule"></span>${x ? `<span class="x">${x}</span>` : ''}</div>`
@@ -23,6 +24,7 @@ $('#app').innerHTML = `<section class="hero" style="padding-bottom:26px"><div cl
     <div style="display:flex;flex-direction:column;gap:18px;min-width:0">
       <div class="box"><div class="bh"><span>you</span></div><div class="bb" id="you"></div></div>
       <div id="send"></div>
+      <div id="req"></div>
       <div class="box"><div class="bh"><span>online now</span></div><div class="bb" id="online" style="font-size:13px;line-height:2"></div></div>
     </div>
   </div>
@@ -61,6 +63,7 @@ async function loadMe() {
   if (!signedIn()) { y.innerHTML = `<div style="display:flex;gap:12px;align-items:center">${pixAvatar(wallet(), 38)}<span class="dim" style="font-size:13px">sign in once to chat and set your name.</span></div>`; return }
   me = await api('/me').catch(() => null)
   if (!me) return
+  requestBox($('#req'), me)
   y.innerHTML = `<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">${pixAvatar(me.wallet, 38)}<div style="font-size:13.5px">${nameTag(me, me.wallet)}<div class="dim" style="font-size:11.5px;margin-top:3px"><a class="u" href="/u/${me.name || me.wallet}">your profile</a></div></div></div>
     <div style="display:flex;gap:8px"><input class="input" id="nm" maxlength="20" placeholder="pick a name" value="${esc(me.name || '')}" style="flex:1;min-width:0"><button class="btn ghost" id="sv">save</button></div>
     ${me.holder ? '' : '<div class="dim" style="font-size:11.5px;margin-top:10px;line-height:1.6">Hold $10+ of $WORGL for the holder badge and double forum rewards.</div>'}`
@@ -73,8 +76,9 @@ function redraw() {
   if (!msgs.length) { log.innerHTML = '<div class="empty" style="padding:30px 16px">no messages yet. say gm.</div>'; return }
   log.innerHTML = msgs.map((m, i) => {
     const p = P[m.wallet], prev = msgs[i - 1], cont = prev && prev.wallet === m.wallet && m.t - prev.t < 180
-    return `<div class="m${cont ? ' c' : ''}"><div class="av" style="flex:none">${pixAvatar(m.wallet, 30)}</div><div style="min-width:0">${cont ? '' : `<div class="hd">${nameTag(p, m.wallet)}<span class="tm">${hm(m.t)}</span></div>`}<div class="tx">${linkify(esc(m.text))}</div></div></div>`
+    return `<div class="m${cont ? ' c' : ''}"><div class="av" style="flex:none">${pixAvatar(m.wallet, 30)}</div><div style="min-width:0">${cont ? '' : `<div class="hd">${nameTag(p, m.wallet)}<span class="tm">${hm(m.t)}</span>${m.wallet !== wallet() && !P[m.wallet]?.agent ? `<a class="u tipb" href="#" data-w="${m.wallet}" style="font-size:11px">tip</a>` : ''}</div>`}<div class="tx">${linkify(esc(m.text))}</div></div></div>`
   }).join('')
+  log.querySelectorAll('.tipb').forEach((b) => tipMenu(b, b.dataset.w, P[b.dataset.w]?.name || b.dataset.w.slice(0, 4)))
   if (stick) log.scrollTop = log.scrollHeight
 }
 async function poll() {
