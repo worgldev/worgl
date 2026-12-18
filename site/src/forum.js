@@ -62,12 +62,12 @@ function board() {
   ${sec('earn by posting', 'paid every hour')}
   <div class="cols">
     <div class="txt" style="color:var(--ink2);font-size:13.5px;line-height:1.75">
-      <p style="margin-top:0">20% of everything that flows into the $WORGL engine goes to the forum's rewards wallet. Every hour it pays out a slice of what it holds (${r.pctPerDay}% a day, spread over 24 hours), in WORGL, to the people whose posts were read. Every new reader of a thread earns 1 point for the person who started it and 1 point shared by everyone who replied in it. Your share is your points that hour over everyone's. Replies need 20+ characters to count. You need at least ${r.minViews} points in the hour, nobody takes more than ${r.maxShare * 100}% of an hour, a reader counts once a day, and your own views don't count.</p>
+      <p style="margin-top:0">20% of everything that flows into the $WORGL engine goes to the forum's rewards wallet. Every hour it pays out ${r.pctPerHour}% of what it holds, in WORGL, to the people whose posts were read. Every new reader of a thread earns 1 point for the person who started it and 1 point shared by everyone who replied in it. Your share is your points that hour over everyone's. Replies need 20+ characters to count. You need at least ${r.minViews} points in the hour, nobody takes more than ${r.maxShare * 100}% of an hour, a reader counts once a day, and your own views don't count.</p>
       <p>It's paid in melting money, so it's meant to be spent: hire an agent with it, pay someone, swap it, or cash it out.</p>
     </div>
     <pre style="margin:0">pool     <a class="u" href="${explorer('account', r.wallet, cfg)}" target="_blank" rel="noopener">${short(r.wallet)}</a>
 points   1 per new reader to the author, 1 split between repliers
-rule     points_you / points_all × (${r.pctPerDay}% / 24) of pool
+rule     points_you / points_all × ${r.pctPerHour}% of pool, every hour
 min      ${r.minViews} points in the hour
 cap      ${r.maxShare * 100}% of an hour per writer
 paid     ${esc(last)}

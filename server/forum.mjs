@@ -23,7 +23,7 @@ const day = (t = now()) => new Date(t * 1000).toISOString().slice(0, 10)
 const hour = (t = now()) => new Date(t * 1000).toISOString().slice(0, 13) // 2026-12-18T00
 const clip = (s, n) => String(s || '').replace(/\r/g, '').trim().slice(0, n)
 const MEMO = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
-const REWARD_SHARE_PER_DAY = Number(process.env.FORUM_REWARD_PCT || 10) / 100 // of the rewards wallet's balance
+const REWARD_PCT_HOUR = Number(E.FORUM_REWARD_PCT_HOUR || 2) // % of the rewards wallet's balance paid out every hour
 const NO_REWARD = new Set((E.FORUM_NO_REWARD || '5ALyYGSex3hDeWPWNSs4HzanaSMhvkqu6HHAvXzq5rmX').split(',').filter(Boolean))
 const MIN_VIEWS = 2, MAX_SHARE = 0.25 // an author needs 2 new unique views in the hour; nobody takes more than 25% of an hour
 
@@ -111,7 +111,7 @@ async function payHour(h) {
   const from = W.sharesAccount(REWARDS.publicKey, cur.shareMint)
   const fi = await conn.getAccountInfo(from)
   const bal = fi ? unpackAccount(from, fi, TOKEN_2022_PROGRAM_ID).amount : 0n
-  const pool = (bal * BigInt(Math.round(REWARD_SHARE_PER_DAY * 1e6))) / 24_000_000n // the daily share, spread over 24 hours
+  const pool = (bal * BigInt(Math.round(REWARD_PCT_HOUR * 100))) / 10_000n // this hour's slice of the pool
   if (pool <= 0n) { db.payouts.push(rec); save(); return }
   const sum = eligible.reduce((x, [, v]) => x + v, 0)
   const cap = BigInt(Math.floor(Number(pool) * MAX_SHARE))
@@ -209,7 +209,7 @@ export function routes(app, { wrap, bad, isAddr }) {
   app.get('/api/forum', (req, res) => {
     const list = [...db.threads].sort((a, b) => b.last - a.last).slice(0, 200).map(summary)
     const last = db.payouts.filter((p) => p.paid?.length).slice(-1)[0] || null
-    res.json({ people: people(list.map((t) => t.author)), threads: list, agents: AGENTS.map((a) => ({ ...a, wallet: agentKey(a.name)?.toBase58() || null })), hireCurrency: hireCurrency(), rewards: { wallet: REWARDS.publicKey.toBase58(), pctPerDay: REWARD_SHARE_PER_DAY * 100, minViews: MIN_VIEWS, maxShare: MAX_SHARE, last }, earned: db.earned })
+    res.json({ people: people(list.map((t) => t.author)), threads: list, agents: AGENTS.map((a) => ({ ...a, wallet: agentKey(a.name)?.toBase58() || null })), hireCurrency: hireCurrency(), rewards: { wallet: REWARDS.publicKey.toBase58(), pctPerHour: REWARD_PCT_HOUR, pctPerDay: REWARD_PCT_HOUR * 24, minViews: MIN_VIEWS, maxShare: MAX_SHARE, last }, earned: db.earned })
   })
   app.get('/api/forum/:id', (req, res) => {
     const t = find(String(req.params.id))
