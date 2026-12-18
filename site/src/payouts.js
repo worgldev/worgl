@@ -31,7 +31,7 @@ function render() {
     <div style="color:var(--ink2);margin-top:12px;font-size:14px">to ${h.holdersPaid.toLocaleString('en-US')} holders in ${rounds.length} payout${rounds.length === 1 ? '' : 's'}, paid as WORGL</div>
   </div>
   <div class="stats" style="border:0;border-top:1px solid var(--line2)">
-    <div><div class="k">next payout</div><div class="v"><span id="cd">--:--</span> <span class="dim" style="font-size:12px">${next ? hm(next) + ' utc' : ''}</span></div></div>
+    <div><div class="k">payouts</div><div class="v">${rounds.length}</div></div>
     <div><div class="k">pending</div><div class="v">${sol(h.owedValue, 4)} <span class="dim" style="font-size:12px">${h.owedHolders ?? ''} wallets</span></div></div>
     <div><div class="k">eligible now</div><div class="v">${h.eligible ?? '-'} <span class="dim" style="font-size:12px">of ${h.holders ?? '-'}</span></div></div>
     <div><div class="k">minimum hold</div><div class="v">$${h.minUsd} <span class="dim" style="font-size:12px">${Number(h.minTokens).toLocaleString('en-US')} coins</span></div></div>
@@ -41,9 +41,9 @@ function render() {
 <section class="sec"><div class="wrap">
   ${sec('schedule', 'every hour, utc')}
   <div class="tw"><table class="t">
-    <tr><th>step</th><th>when</th><th class="hide">what happens</th><th class="r">status</th></tr>
-    <tr><td><b>snapshot</b></td><td>${mm(h.payMinute - h.leadSec / 60)}</td><td class="hide dim">fees and melt are collected, holders are snapshotted, shares are allocated pro rata</td><td class="r" id="st1"></td></tr>
-    <tr><td><b>payout</b></td><td>${mm(h.payMinute)}</td><td class="hide dim">every holder owed at least 0.001 SOL is paid (0.005 SOL for a first payment), 6 per transaction</td><td class="r" id="st2"></td></tr>
+    <tr><th>step</th><th>when</th><th class="hide">what happens</th></tr>
+    <tr><td><b>snapshot</b></td><td>${mm(h.payMinute - h.leadSec / 60)}</td><td class="hide dim">fees and melt are collected, holders are snapshotted, shares are allocated pro rata</td></tr>
+    <tr><td><b>payout</b></td><td>${mm(h.payMinute)}</td><td class="hide dim">every holder owed at least 0.001 SOL is paid (0.005 SOL for a first payment), 6 per transaction</td></tr>
   </table></div>
 </div></section>
 

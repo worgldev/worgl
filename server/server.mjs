@@ -167,7 +167,9 @@ app.post('/api/tx/send', wrap(async (req, res) => {
   let t
   try { t = VersionedTransaction.deserialize(raw) } catch { return bad(res, 'bad transaction') }
   const progs = t.message.compiledInstructions.map((i) => t.message.staticAccountKeys[i.programIdIndex].toBase58())
-  if (!progs.some((p) => RELAY_OK.has(p))) return bad(res, 'not a worgl transaction')
+  const MEMO_ID = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'
+  const worglMemo = t.message.compiledInstructions.some((i) => t.message.staticAccountKeys[i.programIdIndex].toBase58() === MEMO_ID && Buffer.from(i.data).toString().startsWith('worgl '))
+  if (!worglMemo && !progs.some((p) => RELAY_OK.has(p))) return bad(res, 'not a worgl transaction')
   const r = await sendUntilDone(raw, Number(req.body.lvbh) || 0)
   listCache.t = 0
   res.json(r)
@@ -352,6 +354,7 @@ app.get('/c/:a', (req, res) => res.sendFile(`${DIST}/currency.html`))
 app.get('/f/:id', (req, res) => res.sendFile(`${DIST}/forum.html`))
 app.get('/u/:key', (req, res) => res.sendFile(`${DIST}/profile.html`))
 app.get('/pay/:to', (req, res) => res.sendFile(`${DIST}/pay.html`))
+app.get('/cash', (req, res) => res.sendFile(`${DIST}/cash.html`))
 app.use((req, res) => res.status(404).sendFile(`${DIST}/404.html`, (e) => e && res.end()))
 
 app.listen(C.port, C.host, () => console.log(`worgl on ${C.host}:${C.port} (${C.network}, rpc ${C.rpc.replace(/api-key=.*/, 'api-key=…')})`))

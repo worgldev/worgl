@@ -115,7 +115,7 @@ export function chrome(here) {
   const l = (h, t, k) => `<a href="${h}"${here === k ? ' aria-current="page"' : ''}>${t}</a>`
   nav.innerHTML = `<div class="wrap">
     <a class="logo" href="/">${MARK(22)}worgl</a>
-    <nav class="links">${l('/', 'home', 'home')}${l('/create', 'create', 'create')}${l('/#currencies', 'currencies', '')}${l('/forum', 'forum', 'forum')}${l('/chat', 'chat', 'chat')}${l('/payouts', 'payouts', 'payouts')}${l('/town', 'town', 'town')}${l('/docs', 'paper', 'docs')}${l(GH_URL, 'source', '')}</nav>
+    <nav class="links">${l('/', 'home', 'home')}${l('/create', 'create', 'create')}${l('/#currencies', 'currencies', '')}${l('/forum', 'forum', 'forum')}${l('/chat', 'chat', 'chat')}${l('/cash', 'cash', 'cash')}${l('/payouts', 'payouts', 'payouts')}${l('/town', 'town', 'town')}${l('/docs', 'paper', 'docs')}${l(GH_URL, 'source', '')}</nav>
     <button class="btn sm wallet" id="walletBtn">connect wallet</button></div>`
   document.body.prepend(nav)
   api('/notice').then((n) => {

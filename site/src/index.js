@@ -128,7 +128,7 @@ I  = d^(t − t₀)          <span class="c">square-and-multiply, floor</span>
     <pre style="margin:0" id="hstats">loading<span class="cur"></span></pre>
   </div>
   <div class="tw" style="margin-top:18px"><table class="t" id="hpaid"></table></div>
-  <div style="margin-top:12px"><a class="u" href="/payouts">full payout dashboard: every round, every holder, next payout →</a></div>
+  <div style="margin-top:12px"><a class="u" href="/payouts">full payout dashboard: every round, every holder →</a></div>
 </div></section>
 
 <section class="sec"><div class="wrap">

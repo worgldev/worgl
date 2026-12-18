@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from '
 import { execFile } from 'child_process'
 import { createHash, randomBytes } from 'crypto'
 import { ed25519 } from '@noble/curves/ed25519'
-import { Keypair, PublicKey, VersionedTransaction, TransactionInstruction, SystemProgram } from '@solana/web3.js'
+import { Keypair, PublicKey, VersionedTransaction, TransactionInstruction, SystemProgram, ComputeBudgetProgram } from '@solana/web3.js'
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, createCloseAccountInstruction, unpackAccount } from '@solana/spl-token'
 import bs58 from 'bs58'
 import * as W from '../sdk/worgl.js'
@@ -89,6 +89,7 @@ function view(t, req) {
 
 // ---------- rewards ----------
 async function payHour(h) {
+  if (existsSync(`${C.data}/holders/HALT`) || existsSync(`${C.data}/forum-HALT`)) return // paused by the owner; the hour stays unpaid and is not recorded
   if (db.payouts.some((p) => p.hour === h)) return
   const ca = hireCurrency(); if (!ca) return
   const views = db.hviews[h] || {}
@@ -382,6 +383,76 @@ export function socialRoutes(app, { wrap, bad, isAddr }) {
     res.json({ tx: b64(b.t.raw), lvbh: b.lvbh, to: b.toW, toName: person(b.toW)?.name || null })
   }))
 
+  // ---------------------------------------------------------------- worgl cash: bearer notes
+  // A note is a fresh keypair made in the creator's browser. The creator funds it with WORGL plus a little SOL
+  // ("gas") so whoever holds the secret can claim with an empty wallet. The secret never reaches the server
+  // (it lives in the URL fragment). Claim txs are paid by the note itself and leave it at exactly 0 lamports.
+  const CASH_FEE = 5000n
+  async function cashGas() {
+    const [r0, r165, r170] = await Promise.all([0, 165, 170].map((n) => conn.getMinimumBalanceForRentExemption(n)))
+    const g = CASH_FEE + BigInt(Math.max(r165, r170 + 200)) + 20_000n
+    return g > BigInt(r0) ? g : BigInt(r0) + 20_000n
+  }
+  app.post('/api/cash/fund', wrap(async (req, res) => {
+    const { wallet, note, amount } = req.body || {}
+    if (!isAddr(wallet) || !isAddr(note)) return bad(res, 'connect a wallet')
+    limit(`c:${wallet}`, 40, 3600)
+    if (await conn.getAccountInfo(pk(note))) return bad(res, 'that note address is already in use, make a new one')
+    const b = await buildPayment({ payer: wallet, to: note, amount, note: '', gas: await cashGas(), label: 'cash' })
+    res.json({ tx: b64(b.t.raw), lvbh: b.lvbh })
+  }))
+  async function cashState(notePk) {
+    const ca = hireCurrency(); if (!ca) return null
+    const cur = await W.getCurrency(conn, pk(ca))
+    const ata = W.sharesAccount(notePk, cur.shareMint)
+    const [ai, lam] = await Promise.all([conn.getAccountInfo(ata), conn.getBalance(notePk)])
+    const shares = ai ? unpackAccount(ata, ai, TOKEN_2022_PROGRAM_ID).amount : 0n
+    return { ca, cur, ata, ai, shares, lam: BigInt(lam), value: W.valueOf(shares, W.currencyIndex(cur, now())) }
+  }
+  app.get('/api/cash/:note', wrap(async (req, res) => {
+    if (!isAddr(req.params.note)) return bad(res, 'bad note')
+    const st = await cashState(pk(req.params.note))
+    if (!st) return bad(res, 'not open yet')
+    res.json({ value: String(st.value), gas: String(st.lam), claimed: !st.ai && st.lam === 0n, empty: st.shares === 0n })
+  }))
+  app.post('/api/cash/claim', wrap(async (req, res) => {
+    const { note, to, settle } = req.body || {}
+    if (!isAddr(note) || !isAddr(to)) return bad(res, 'enter the wallet to receive it')
+    limit(`cc:${note}`, 30, 3600)
+    const notePk = pk(note), toPk = pk(to)
+    if (notePk.equals(toPk)) return bad(res, 'send it to your own wallet')
+    if (!PublicKey.isOnCurve(toPk.toBytes())) return bad(res, 'send it to a normal wallet address')
+    const st = await cashState(notePk)
+    if (!st?.ai || st.shares === 0n) return bad(res, 'this note is empty or was already claimed')
+    const { ca, cur, ata, shares } = st
+    let need = CASH_FEE, ixs = [ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 })] // no priority price: the fee is exactly 5000
+    if (settle === 'sol') {
+      if (!cur.backingMint.equals(W.WSOL)) return bad(res, 'SOL needs a SOL-backed currency')
+      const wsol = W.backingAccount(notePk, W.WSOL)
+      need += BigInt(await conn.getMinimumBalanceForRentExemption(165))
+      const minOut = W.valueOf(shares, W.currencyIndex(cur, now() + 90))
+      ixs.push(createAssociatedTokenAccountIdempotentInstruction(notePk, wsol, notePk, W.WSOL, TOKEN_PROGRAM_ID),
+        W.redeemIx({ user: notePk, currency: pk(ca), cur, shares, minOut }),
+        createCloseAccountInstruction(wsol, toPk, notePk, [], TOKEN_PROGRAM_ID),
+        createCloseAccountInstruction(ata, toPk, notePk, [], TOKEN_2022_PROGRAM_ID))
+    } else {
+      const dest = W.sharesAccount(toPk, cur.shareMint)
+      if (!(await conn.getAccountInfo(dest))) need += BigInt(await conn.getMinimumBalanceForRentExemption(st.ai.data.length))
+      ixs.push(createAssociatedTokenAccountIdempotentInstruction(notePk, dest, toPk, cur.shareMint, TOKEN_2022_PROGRAM_ID),
+        createTransferCheckedInstruction(ata, cur.shareMint, dest, notePk, shares, cur.decimals, [], TOKEN_2022_PROGRAM_ID),
+        createCloseAccountInstruction(ata, toPk, notePk, [], TOKEN_2022_PROGRAM_ID))
+    }
+    const sweep = st.lam - need
+    if (sweep < 0n) return bad(res, 'this note has no gas left to pay its own fee')
+    if (sweep > 0n) ixs.push(SystemProgram.transfer({ fromPubkey: notePk, toPubkey: toPk, lamports: sweep }))
+    ixs.push(new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from('worgl cash claim') }))
+    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
+    const t = pack(notePk, blockhash, ixs)
+    if (!t.raw) return bad(res, 'transaction too large')
+    await mustSim(t.t, 'claim')
+    res.json({ tx: b64(t.raw), lvbh: lastValidBlockHeight, value: String(st.value) })
+  }))
+
   // Solana Pay transaction request: QR = solana:<url-encoded https://worgl.fun/api/sp?to=..&amount=..&settle=..&note=..&ref=..>
   const spCors = (res) => res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET,POST,OPTIONS' })
   app.options('/api/sp', (req, res) => { spCors(res); res.sendStatus(204) })
@@ -404,7 +475,7 @@ export function socialRoutes(app, { wrap, bad, isAddr }) {
 }
 
 // one builder for every WORGL payment (send, tip, pay link, Solana Pay QR)
-async function buildPayment({ payer, to: raw, amount, note, settle, ref }) {
+async function buildPayment({ payer, to: raw, amount, note, settle, ref, gas = 0n, label }) {
   const fail = (m) => { const e = new Error(m); e.status = 400; throw e }
   const k = String(raw || '').trim().replace(/^@/, '')
   let toW = null; try { new PublicKey(k); toW = k } catch { toW = byName(k) }
@@ -424,7 +495,7 @@ async function buildPayment({ payer, to: raw, amount, note, settle, ref }) {
   const memo = clip(note, 80).replace(/[^\x20-\x7E]/g, '')
   const refKey = ref ? [{ pubkey: pk(String(ref)), isSigner: false, isWritable: false }] : []
   const withRef = (ix) => { ix.keys.push(...refKey); return ix } // Solana Pay reference rides on the transfer
-  const memoIx = new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl ${settle === 'sol' ? 'pay' : 'send'}${memo ? ': ' + memo : ''}`) })
+  const memoIx = new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl ${label || (settle === 'sol' ? 'pay' : 'send')}${memo ? ': ' + memo : ''}`) })
   let ixs
   if (settle === 'sol') {
     if (!cur.backingMint.equals(W.WSOL)) fail('SOL settlement needs a SOL-backed currency')
@@ -444,6 +515,7 @@ async function buildPayment({ payer, to: raw, amount, note, settle, ref }) {
     ixs = [...cu(80_000),
       createAssociatedTokenAccountIdempotentInstruction(user, dest, to, cur.shareMint, TOKEN_2022_PROGRAM_ID),
       withRef(createTransferCheckedInstruction(from, cur.shareMint, dest, user, shares, cur.decimals, [], TOKEN_2022_PROGRAM_ID)),
+      ...(gas > 0n ? [SystemProgram.transfer({ fromPubkey: user, toPubkey: to, lamports: gas })] : []),
       memoIx]
   }
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
