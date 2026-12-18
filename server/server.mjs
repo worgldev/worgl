@@ -10,7 +10,7 @@ import {
   createSyncNativeInstruction, createCloseAccountInstruction, unpackAccount,
 } from '@solana/spl-token'
 import * as W from '../sdk/worgl.js'
-import { C } from './config.mjs'
+import { C, E } from './config.mjs'
 import { conn, pk, pack, b64, cu, mustSim, sendUntilDone, sigOf, sleep, TX_MAX, sameIntent } from './chain.mjs'
 import * as pump from './pump.mjs'
 import * as forum from './forum.mjs'
@@ -330,6 +330,23 @@ app.get('/api/town', (req, res) => {
 
 // ---------------------------------------------------------------- site
 const DIST = `${C.root}site/dist`
+// X OAuth 2.0 (PKCE) callback: x/auth.mjs writes data/x-pkce.json; X redirects back here with ?code&state
+app.get(['/', '/x/callback'], (req, res, next) => {
+  const { code, state } = req.query
+  if (!code || !state) return next()
+  let pk; try { pk = JSON.parse(readFileSync(`${C.data}/x-pkce.json`, 'utf8')) } catch { return next() }
+  if (pk.state !== state || Date.now() - pk.t > 15 * 60_000) return next()
+  fetch('https://api.x.com/2/oauth2/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'Basic ' + Buffer.from(`${E.X_CLIENT_ID}:${E.X_CLIENT_SECRET}`).toString('base64') },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code: String(code), redirect_uri: pk.redirect, code_verifier: pk.verifier, client_id: E.X_CLIENT_ID }).toString(),
+  }).then((r) => r.json()).then((d) => {
+    if (!d.access_token) return res.status(400).send('X login failed: ' + JSON.stringify(d).slice(0, 200))
+    writeFileSync(`${C.data}/x-oauth2.json`, JSON.stringify({ access: d.access_token, refresh: d.refresh_token, exp: Math.floor(Date.now() / 1000) + (d.expires_in || 7200) - 120, scope: d.scope }), { mode: 0o600 })
+    writeFileSync(`${C.data}/x-pkce.json`, '{}')
+    res.send('<body style="background:#0a0a09;color:#e8e4da;font:16px monospace;padding:40px">X connected. Scopes: ' + String(d.scope).replace(/[<>]/g, '') + '<br><br>You can close this tab.</body>')
+  }).catch((e) => res.status(500).send('X login error: ' + e.message))
+})
 app.use(express.static(DIST, { extensions: ['html'], maxAge: '5m' }))
 app.get('/c/:a', (req, res) => res.sendFile(`${DIST}/currency.html`))
 app.get('/f/:id', (req, res) => res.sendFile(`${DIST}/forum.html`))
