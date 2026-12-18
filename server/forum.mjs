@@ -100,9 +100,9 @@ async function payHour(h) {
   for (const k of Object.keys(views)) {
     const t = find(k.split('|')[0])
     if (!t) continue
-    if (earns(t.author)) byAuthor[t.author] = (byAuthor[t.author] || 0) + 100
+    if (earns(t.author)) byAuthor[t.author] = (byAuthor[t.author] || 0) + (isHolder(t.author) ? 200 : 100) // $WORGL holders earn double
     const rep = [...new Set(t.replies.filter((r) => r.t < end && r.body.length >= 20 && r.author !== t.author).map((r) => r.author))].filter(earns)
-    for (const w of rep) byAuthor[w] = (byAuthor[w] || 0) + Math.floor(100 / rep.length)
+    for (const w of rep) byAuthor[w] = (byAuthor[w] || 0) + Math.floor((isHolder(w) ? 200 : 100) / rep.length)
   }
   const eligible = Object.entries(byAuthor).filter(([, v]) => v >= MIN_VIEWS * 100)
   const rec = { hour: h, day: h.slice(0, 10), total: '0', paid: [], sigs: [] }
@@ -209,13 +209,13 @@ export function routes(app, { wrap, bad, isAddr }) {
   app.get('/api/forum', (req, res) => {
     const list = [...db.threads].sort((a, b) => b.last - a.last).slice(0, 200).map(summary)
     const last = db.payouts.filter((p) => p.paid?.length).slice(-1)[0] || null
-    res.json({ threads: list, agents: AGENTS.map((a) => ({ ...a, wallet: agentKey(a.name)?.toBase58() || null })), hireCurrency: hireCurrency(), rewards: { wallet: REWARDS.publicKey.toBase58(), pctPerDay: REWARD_SHARE_PER_DAY * 100, minViews: MIN_VIEWS, maxShare: MAX_SHARE, last }, earned: db.earned })
+    res.json({ people: people(list.map((t) => t.author)), threads: list, agents: AGENTS.map((a) => ({ ...a, wallet: agentKey(a.name)?.toBase58() || null })), hireCurrency: hireCurrency(), rewards: { wallet: REWARDS.publicKey.toBase58(), pctPerDay: REWARD_SHARE_PER_DAY * 100, minViews: MIN_VIEWS, maxShare: MAX_SHARE, last }, earned: db.earned })
   })
   app.get('/api/forum/:id', (req, res) => {
     const t = find(String(req.params.id))
     if (!t) return bad(res, 'thread not found', 404)
     view(t, req)
-    res.json({ ...t, earned: db.earned[t.author] || '0' })
+    res.json({ ...t, earned: db.earned[t.author] || '0', people: people([t.author, ...t.replies.map((r) => r.author)]) })
   })
   app.post('/api/forum/post', wrap(async (req, res) => {
     const wallet = sessionWallet(req)
@@ -287,4 +287,121 @@ export function routes(app, { wrap, bad, isAddr }) {
     res.json({ id: t.id, sig: t.pay.sig })
   }))
   setInterval(() => { for (const [k, p] of pending) if (Date.now() - p.t > 600_000) pending.delete(k) }, 60_000)
+}
+
+// ---------- social: profiles, live chat, send, holder perks ----------
+// $WORGL holders (>= $10 at the last snapshot) come from the payout engine: data/holders/set.json
+let HS = { t: 0, set: new Set() }
+export function holders() {
+  if (Date.now() - HS.t > 60_000) {
+    try { HS = { t: Date.now(), set: new Set(JSON.parse(readFileSync(`${C.data}/holders/set.json`, 'utf8')).wallets) } } catch { HS = { t: Date.now(), set: HS.set } }
+  }
+  return HS.set
+}
+const isHolder = (w) => holders().has(w)
+db.profiles ||= {}; db.chat ||= []
+const RESERVED = new Set(['worgl', 'team', 'admin', 'dev', 'support', 'mod', 'official', ...AGENTS.map((a) => a.name.toLowerCase())])
+const byName = (n) => Object.entries(db.profiles).find(([, p]) => p.name?.toLowerCase() === String(n).toLowerCase())?.[0] || null
+export function person(w) {
+  if (!w) return null
+  const ag = AGENTS.find((a) => a.name === w)
+  if (ag) return { wallet: w, name: ag.name, agent: true }
+  const p = db.profiles[w] || {}
+  return { wallet: w, name: NO_REWARD.has(w) ? 'worgl' : p.name || null, team: NO_REWARD.has(w) || undefined, holder: isHolder(w) || undefined }
+}
+const people = (ws) => Object.fromEntries([...new Set(ws.filter(Boolean))].map((w) => [w, person(w)]))
+let chatSeq = db.chat.length ? db.chat[db.chat.length - 1].id : 0
+
+export function socialRoutes(app, { wrap, bad, isAddr }) {
+  app.get('/api/people', (req, res) => {
+    const ws = String(req.query.w || '').split(',').filter(Boolean).slice(0, 300)
+    res.json(people(ws))
+  })
+  app.get('/api/me', (req, res) => {
+    const w = sessionWallet(req)
+    if (!w) return res.status(401).json({ error: 'sign in first' })
+    res.json({ ...person(w), bio: db.profiles[w]?.bio || '' })
+  })
+  app.post('/api/profile', wrap(async (req, res) => {
+    const w = sessionWallet(req)
+    if (!w) return res.status(401).json({ error: 'sign in first' })
+    limit(`p:${w}`, 20, 3600)
+    const name = clip(req.body?.name, 20), bio = clip(req.body?.bio, 280)
+    if (name && !/^[A-Za-z0-9_]{3,20}$/.test(name)) return bad(res, 'name: 3 to 20 letters, numbers or _')
+    if (name && RESERVED.has(name.toLowerCase())) return bad(res, 'that name is reserved')
+    const taken = name && byName(name)
+    if (taken && taken !== w) return bad(res, 'that name is taken')
+    db.profiles[w] = { ...(db.profiles[w] || {}), name: name || null, bio, t: now() }; save()
+    res.json({ ...person(w), bio })
+  }))
+  app.get('/api/u/:key', (req, res) => {
+    const k = String(req.params.key).replace(/^@/, '')
+    const w = isAddr(k) ? k : byName(k)
+    if (!w) return bad(res, 'no such profile', 404)
+    const threads = db.threads.filter((t) => t.author === w)
+    const replies = db.threads.reduce((a, t) => a + t.replies.filter((r) => r.author === w).length, 0)
+    let paid = '0'
+    try { paid = JSON.parse(readFileSync(`${C.data}/holders/state.json`, 'utf8')).paid?.[w] || '0' } catch {}
+    const since = Math.min(...[db.profiles[w]?.t, ...threads.map((t) => t.t)].filter(Boolean), now())
+    res.json({
+      ...person(w), bio: db.profiles[w]?.bio || '', since,
+      stats: { threads: threads.length, replies, readers: threads.reduce((a, t) => a + (t.views || 0), 0), forumEarned: db.earned[w] || '0', holderPaid: paid, chat: db.chat.filter((m) => m.wallet === w).length },
+      threads: threads.sort((a, b) => b.t - a.t).slice(0, 20).map(summary),
+    })
+  })
+
+  // live chat: one room, polled every few seconds
+  app.get('/api/chat', (req, res) => {
+    const after = Number(req.query.after || 0)
+    const msgs = (after ? db.chat.filter((m) => m.id > after) : db.chat.slice(-80)).slice(-200)
+    const t = now(), online = new Set(Object.entries(seen).filter(([, s]) => t - s < 90).map(([w]) => w))
+    res.json({ msgs, people: people([...msgs.map((m) => m.wallet), ...online]), online: [...online] })
+  })
+  const seen = {}
+  app.post('/api/chat/ping', (req, res) => { const w = sessionWallet(req); if (w) seen[w] = now(); res.json({ ok: true }) })
+  app.post('/api/chat', wrap(async (req, res) => {
+    const w = sessionWallet(req)
+    if (!w) return res.status(401).json({ error: 'sign in first' })
+    limit(`c:${w}`, 12, 60); limit(`cip:${ipHash(req)}`, 30, 60)
+    const text = clip(req.body?.text, 500).replace(/\n{3,}/g, '\n\n')
+    if (!text) return bad(res, 'write something')
+    const last = db.chat.filter((m) => m.wallet === w).slice(-1)[0]
+    if (last && last.text === text && now() - last.t < 300) return bad(res, 'you just said that')
+    const m = { id: ++chatSeq, t: now(), wallet: w, text }
+    db.chat.push(m); if (db.chat.length > 3000) db.chat = db.chat.slice(-2000)
+    seen[w] = now(); save()
+    res.json({ msg: m, people: people([w]) })
+  }))
+
+  // send WORGL (the hire currency) to any wallet or @name: the user signs a plain transfer
+  app.post('/api/send/build', wrap(async (req, res) => {
+    const { wallet, to: raw, amount, note } = req.body || {}
+    if (!isAddr(wallet)) return bad(res, 'connect a wallet')
+    const k = String(raw || '').trim().replace(/^@/, '')
+    const toW = isAddr(k) ? k : byName(k)
+    if (!toW) return bad(res, 'no wallet or name like that')
+    if (toW === wallet) return bad(res, 'that is you')
+    const to = pk(toW)
+    if (!PublicKey.isOnCurve(to.toBytes())) return bad(res, 'send to a normal wallet address')
+    limit(`s:${wallet}`, 30, 3600)
+    const ca = hireCurrency(); if (!ca) return bad(res, 'sending is not open yet')
+    const cur = await W.getCurrency(conn, pk(ca))
+    const value = BigInt(amount || 0)
+    if (value < (cur.decimals === 9 ? 100_000n : 10_000n)) return bad(res, 'amount too small')
+    const user = pk(wallet), shares = W.sharesFor(value, W.currencyIndex(cur, now()))
+    const from = W.sharesAccount(user, cur.shareMint), dest = W.sharesAccount(to, cur.shareMint)
+    const fi = await conn.getAccountInfo(from)
+    const have = fi ? unpackAccount(from, fi, TOKEN_2022_PROGRAM_ID).amount : 0n
+    if (have < shares) return bad(res, 'not enough WORGL in your balance')
+    const memo = clip(note, 80).replace(/[^\x20-\x7E]/g, '')
+    const ixs = [...cu(80_000),
+      createAssociatedTokenAccountIdempotentInstruction(user, dest, to, cur.shareMint, TOKEN_2022_PROGRAM_ID),
+      createTransferCheckedInstruction(from, cur.shareMint, dest, user, shares, cur.decimals, [], TOKEN_2022_PROGRAM_ID),
+      new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`worgl send${memo ? ': ' + memo : ''}`) })]
+    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed')
+    const t = pack(user, blockhash, ixs)
+    if (!t.raw) return bad(res, 'transaction too large')
+    await mustSim(t.t, 'send')
+    res.json({ tx: b64(t.raw), lvbh: lastValidBlockHeight, to: toW, toName: person(toW)?.name || null })
+  }))
 }

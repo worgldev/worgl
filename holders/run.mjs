@@ -254,6 +254,7 @@ async function prepare(payAt) {
   const snap = await snapshot()
   const a = await allocate(cur, snap, inflow)
   S.prev = snap; S.cycles++; save()
+  writeFileSync(`${DIR}/set.json.tmp`, JSON.stringify({ t: snap.t, minTokens: snap.minTokens, wallets: Object.keys(snap.holders) })); renameSync(`${DIR}/set.json.tmp`, `${DIR}/set.json`) // for holder perks on the site
   log('snapshot', Object.keys(snap.holders).length, 'holders >=', snap.minTokens, 'coins ($' + MIN_USD + ')', a.eligible, 'eligible; paying at', new Date(payAt).toISOString().slice(11, 19))
   last = { holders: Object.keys(snap.holders).length, eligible: a.eligible, minTokens: snap.minTokens, minUsd: MIN_USD, price: snap.price, lastSnapshot: now(), nextPay: Math.floor(payAt / 1000) }
   publish(cur, last)

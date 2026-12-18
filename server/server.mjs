@@ -199,6 +199,7 @@ app.post('/api/split/build', wrap(async (req, res) => {
 
 // ---------------------------------------------------------------- forum, hire, swap
 forum.routes(app, { wrap, bad, isAddr })
+forum.socialRoutes(app, { wrap, bad, isAddr })
 app.post('/api/swap/build', wrap(async (req, res) => {
   const { wallet, currency, side, shares, tokens } = req.body || {}
   if (!isAddr(wallet) || !isAddr(currency)) return bad(res, 'bad address')
@@ -332,6 +333,7 @@ const DIST = `${C.root}site/dist`
 app.use(express.static(DIST, { extensions: ['html'], maxAge: '5m' }))
 app.get('/c/:a', (req, res) => res.sendFile(`${DIST}/currency.html`))
 app.get('/f/:id', (req, res) => res.sendFile(`${DIST}/forum.html`))
+app.get('/u/:key', (req, res) => res.sendFile(`${DIST}/profile.html`))
 app.use((req, res) => res.status(404).sendFile(`${DIST}/404.html`, (e) => e && res.end()))
 
 app.listen(C.port, C.host, () => console.log(`worgl on ${C.host}:${C.port} (${C.network}, rpc ${C.rpc.replace(/api-key=.*/, 'api-key=…')})`))

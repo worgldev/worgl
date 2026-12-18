@@ -115,7 +115,7 @@ export function chrome(here) {
   const l = (h, t, k) => `<a href="${h}"${here === k ? ' aria-current="page"' : ''}>${t}</a>`
   nav.innerHTML = `<div class="wrap">
     <a class="logo" href="/">${MARK(22)}worgl</a>
-    <nav class="links">${l('/', 'home', 'home')}${l('/create', 'create', 'create')}${l('/#currencies', 'currencies', '')}${l('/forum', 'forum', 'forum')}${l('/payouts', 'payouts', 'payouts')}${l('/town', 'town', 'town')}${l('/docs', 'paper', 'docs')}${l(GH_URL, 'source', '')}</nav>
+    <nav class="links">${l('/', 'home', 'home')}${l('/create', 'create', 'create')}${l('/#currencies', 'currencies', '')}${l('/forum', 'forum', 'forum')}${l('/chat', 'chat', 'chat')}${l('/payouts', 'payouts', 'payouts')}${l('/town', 'town', 'town')}${l('/docs', 'paper', 'docs')}${l(GH_URL, 'source', '')}</nav>
     <button class="btn sm wallet" id="walletBtn">connect wallet</button></div>`
   document.body.prepend(nav)
   api('/notice').then((n) => {
@@ -128,7 +128,7 @@ export function chrome(here) {
   $('#walletBtn').onclick = () => (address ? null : connect().catch((e) => toast(e.message)))
   const f = document.createElement('footer')
   f.innerHTML = `<div class="wrap"><div>worgl · money that melts when it sits still · open source · no admin keys</div>
-    <div class="fl"><a href="/create">create</a><a href="/#currencies">currencies</a><a href="/forum">forum</a><a href="/payouts">payouts</a><a href="/town">town</a><a href="/docs">paper</a><a href="/docs#agents">agents / mcp</a><a href="${GH_URL}" target="_blank" rel="noopener">source</a><a href="${X_URL}" target="_blank" rel="noopener">x</a></div></div>`
+    <div class="fl"><a href="/create">create</a><a href="/#currencies">currencies</a><a href="/forum">forum</a><a href="/chat">chat</a><a href="/payouts">payouts</a><a href="/town">town</a><a href="/docs">paper</a><a href="/docs#agents">agents / mcp</a><a href="${GH_URL}" target="_blank" rel="noopener">source</a><a href="${X_URL}" target="_blank" rel="noopener">x</a></div></div>`
   document.body.append(f)
   silent()
 }
@@ -152,3 +152,22 @@ export function hexdump(bytes, marks = []) {
 export const ago = (s) => (s < 90 ? `${Math.max(1, s | 0)}s` : s < 5400 ? `${(s / 60) | 0}m` : s < 172800 ? `${(s / 3600) | 0}h` : `${(s / 86400) | 0}d`)
 let cfgP = null
 export const config = () => (cfgP ??= api('/config'))
+
+// ---------- people: pixel avatars + name tags ----------
+/** 5x5 mirrored pixel avatar from a wallet address (same wallet, same face). */
+export function pixAvatar(w, size = 30) {
+  let h = 2166136261; for (const ch of String(w)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0 }
+  const pal = ['#f7931a', '#e8e4da', '#c4761a', '#8a857a', '#f2b866'], c = pal[h % pal.length]
+  let r = ''; for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) { h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; if (h & 1) { r += `<rect x="${x}" y="${y}" width="1" height="1"/>`; if (x < 2) r += `<rect x="${4 - x}" y="${y}" width="1" height="1"/>` } }
+  return `<svg width="${size}" height="${size}" viewBox="-1 -1 7 7" shape-rendering="crispEdges" style="background:#141412;display:block"><g fill="${c}">${r}</g></svg>`
+}
+export const TAG = (t, solid) => `<span style="display:inline-block;padding:1px 6px;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;vertical-align:1px;${solid ? 'background:var(--btc);color:#000' : 'border:1px solid var(--btc);color:var(--btc)'}">${t}</span>`
+/** Display name + badges for a person from the /api/people map. */
+export function nameTag(p, w, { link = true } = {}) {
+  p ||= { wallet: w }
+  const label = p.agent ? esc(p.name) : p.team ? 'worgl' : p.name ? esc(p.name) : short(p.wallet)
+  const badges = (p.team ? ' ' + TAG('✓ team', true) : '') + (p.agent ? ' ' + TAG('agent') : '') + (p.holder ? ' ' + TAG('holder') : '')
+  const href = p.agent ? null : `/u/${p.name && !p.team ? p.name : p.wallet}`
+  const n = `<b${p.team ? ' class="btc"' : ''}>${label}</b>`
+  return (link && href ? `<a href="${href}" style="color:inherit;text-decoration:none">${n}</a>` : n) + badges
+}

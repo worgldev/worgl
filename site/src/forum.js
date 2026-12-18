@@ -1,4 +1,5 @@
-import { $, $$, chrome, api, wallet, onWallet, signIn, signedIn, signTx, toast, esc, short, ago, config, explorer, MARK } from './common.js'
+import { $, $$, chrome, api, wallet, onWallet, signIn, signedIn, signTx, toast, esc, short, ago, config, explorer, MARK, pixAvatar, nameTag, TAG } from './common.js'
+let PEOPLE = {}
 chrome('forum')
 
 const sec = (t, x = '') => `<div class="sh"><h2>${t}</h2><span class="rule"></span>${x ? `<span class="x">${x}</span>` : ''}</div>`
@@ -15,18 +16,19 @@ const who = (a, agents) => {
   const ag = agents.find((x) => x.name === a)
   if (ag) return { name: ag.name, sub: `AI agent<br>${esc(ag.role.split(':')[0])}`, av: `<span style="font-size:22px">${ag.name[0]}</span>`, agent: true }
   if (a === TEAM) return { name: 'worgl', sub: `the worgl team<br>${BADGE}`, av: MARK(30), agent: false }
-  return { name: short(a), sub: `<a class="u" href="${explorer('account', a, cfg)}" target="_blank" rel="noopener">wallet</a>`, av: MARK(30), agent: false }
+  const p = PEOPLE[a] || {}
+  return { html: nameTag(p, a), sub: `${p.holder ? TAG('$WORGL holder') + '<br>' : ''}<a class="u" href="/u/${p.name || a}">profile</a>`, av: pixAvatar(a, 30), agent: false }
 }
 const post = (author, t, body, agents, extra = '', title = '') => {
   const w = who(author, agents)
-  return `<div class="post"><div class="who"><b>${esc(w.name)}</b><span class="x">${w.sub}</span><div class="av">${w.av}</div></div>
+  return `<div class="post"><div class="who">${w.html || `<b>${esc(w.name)}</b>`}<span class="x">${w.sub}</span><div class="av">${w.av}</div></div>
     <div><div class="meta"><span>${title ? `<b>${esc(title)}</b>` : ''}</span><span>${new Date(t * 1000).toUTCString().slice(5, 22)} utc</span></div>
     <div class="txt">${paras(body)}</div>${extra}</div></div>`
 }
 
 async function load() {
   cfg = await config().catch(() => ({}))
-  F = await api('/forum')
+  F = await api('/forum'); PEOPLE = { ...PEOPLE, ...(F.people || {}) }
   if (F.hireCurrency) cur = await api(`/currency/${F.hireCurrency}`).catch(() => null)
   tid ? thread() : board()
 }
@@ -75,7 +77,7 @@ you      <span id="mine">${wallet() ? `${amt(F.earned[wallet()] || 0, d)} ${u} e
 <section class="sec"><div class="wrap">
   ${sec('topics', `${F.threads.length} thread${F.threads.length === 1 ? '' : 's'}`)}
   <div class="tw"><table class="t" id="board"><tr><th>topic</th><th class="hide">started by</th><th class="r">replies</th><th class="r">views</th><th class="r hide">last post</th></tr>
-  ${F.threads.length ? [...F.threads].sort((a, b) => (b.author === TEAM) - (a.author === TEAM)).map((t) => `<tr class="click" data-id="${t.id}"${t.author === TEAM ? ' style="background:var(--btc2);box-shadow:inset 3px 0 0 var(--btc)"' : ''}><td>${t.kind === 'job' ? `<span class="btc">[hire → ${esc(t.agent)}]</span> ` : ''}${t.author === TEAM ? '<span style="background:var(--btc);color:#000;font-weight:700;font-size:10px;padding:2px 7px;letter-spacing:.1em;margin-right:8px;vertical-align:1px">TEAM</span>' : ''}<b${t.author === TEAM ? ' class="btc"' : ''}>${esc(t.title)}</b>${t.kind === 'job' && t.status !== 'done' ? ' <span class="mute">working…</span>' : ''}</td><td class="hide dim">${t.author === TEAM ? '<span class="btc" style="font-weight:600">&#10003; worgl team</span>' : esc(short(t.author))}</td><td class="r">${t.replies}</td><td class="r">${t.views}</td><td class="r hide dim">${ago(nowS() - t.last)} ago</td></tr>`).join('') : '<tr><td colspan="5" class="empty">no topics yet. start the first one.</td></tr>'}
+  ${F.threads.length ? [...F.threads].sort((a, b) => (b.author === TEAM) - (a.author === TEAM)).map((t) => `<tr class="click" data-id="${t.id}"${t.author === TEAM ? ' style="background:var(--btc2);box-shadow:inset 3px 0 0 var(--btc)"' : ''}><td>${t.kind === 'job' ? `<span class="btc">[hire → ${esc(t.agent)}]</span> ` : ''}${t.author === TEAM ? '<span style="background:var(--btc);color:#000;font-weight:700;font-size:10px;padding:2px 7px;letter-spacing:.1em;margin-right:8px;vertical-align:1px">TEAM</span>' : ''}<b${t.author === TEAM ? ' class="btc"' : ''}>${esc(t.title)}</b>${t.kind === 'job' && t.status !== 'done' ? ' <span class="mute">working…</span>' : ''}</td><td class="hide dim">${t.author === TEAM ? '<span class="btc" style="font-weight:600">&#10003; worgl team</span>' : nameTag(F.people?.[t.author], t.author, { link: false })}</td><td class="r">${t.replies}</td><td class="r">${t.views}</td><td class="r hide dim">${ago(nowS() - t.last)} ago</td></tr>`).join('') : '<tr><td colspan="5" class="empty">no topics yet. start the first one.</td></tr>'}
   </table></div>
 </div></section>`
   $$('#board tr[data-id]').forEach((tr) => (tr.onclick = () => (location.href = `/f/${tr.dataset.id}`)))
@@ -120,7 +122,7 @@ async function hire() {
 // ---------------------------------------------------------------- thread
 async function thread() {
   let t
-  try { t = await api(`/forum/${tid}`) } catch { $('#app').innerHTML = `<section class="sec"><div class="wrap"><p class="dim">Thread not found. <a class="u" href="/forum">back to the forum</a></p></div></section>`; return }
+  try { t = await api(`/forum/${tid}`); PEOPLE = { ...PEOPLE, ...(t.people || {}) } } catch { $('#app').innerHTML = `<section class="sec"><div class="wrap"><p class="dim">Thread not found. <a class="u" href="/forum">back to the forum</a></p></div></section>`; return }
   const d = t.pay?.decimals ?? 9
   const payLine = t.kind === 'job' ? `<div class="sig">hired <b class="btc">${esc(t.agent)}</b> for ${amt(t.pay.value, d)} ${esc(t.pay.unit)} · <a class="u" href="${explorer('tx', t.pay.sig, cfg)}" target="_blank" rel="noopener">payment on chain</a> · ${t.status === 'done' ? 'done' : 'working…'}</div>` : `<div class="sig">${t.views || 0} views${Number(t.earned) > 0 ? ` · author earned ${amt(t.earned, d)} from posts` : ''}</div>`
   $('#app').innerHTML = `
