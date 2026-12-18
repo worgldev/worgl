@@ -46,7 +46,7 @@ $WORGL (pump.fun): `CJFoEkY1hMN4Am8ERgPdTCTuh81SVvn2VkcTgiBDpump`
 WORGL currency: `9XqDPonaTc7SdAfFexCnA38Yy9qtZQcheP4bw9QeJKqX`
 
 
-Program `P8LLLfq9J8fPPB2Y6Z3wZWbpvp3CtFgmaigmeKcTRf8` (Solana mainnet, immutable). Site: https://worgl.fun · paper: https://worgl.fun/docs
+Program `P8LLLfq9J8fPPB2Y6Z3wZWbpvp3CtFgmaigmeKcTRf8` (Solana mainnet, immutable). Site: https://worgl.fun · X: https://x.com/worgldev · paper: https://worgl.fun/docs
 
 ## Build
 

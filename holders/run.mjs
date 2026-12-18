@@ -22,7 +22,9 @@ const KEY = `${C.data}/holders-engine.json`, FILE = `${DIR}/state.json`, PUB = `
 const COIN = E.HOLDERS_COIN, CURRENCY = E.HOLDERS_CURRENCY
 const CYCLE = Number(E.HOLDERS_CYCLE_SEC || 3600)
 const FORUM_PCT = BigInt(E.HOLDERS_FORUM_PCT ?? 20), TREASURY_PCT = BigInt(E.HOLDERS_TREASURY_PCT ?? 10), FEES_TREASURY_PCT = BigInt(E.HOLDERS_FEES_TREASURY_PCT ?? 0) // set = TREASURY_PCT when the coin sends 100% of fees here // holders get the rest (70)
-const MIN_HOLD = BigInt(E.HOLDERS_MIN_TOKENS || 200_000) // whole coins
+const MIN_HOLD = BigInt(E.HOLDERS_MIN_TOKENS || 200_000) // whole coins, fallback when no price
+const MIN_USD = Number(E.HOLDERS_MIN_USD || 10) // must hold at least this much $WORGL to earn
+const PAY_MINUTE = Number(E.HOLDERS_PAY_MINUTE ?? 21), LEAD_SEC = Number(E.HOLDERS_LEAD_SEC || 300) // snapshot 5 min before paying
 const RESERVE = Number(E.HOLDERS_RESERVE_LAMPORTS || 30_000_000) // kept for fees + new accounts
 const PAY_MIN_NEW = BigInt(E.HOLDERS_PAY_MIN_NEW || 5_000_000) // lamports of value, first payment (opens an account)
 const PAY_MIN = BigInt(E.HOLDERS_PAY_MIN || 1_000_000)
@@ -131,7 +133,16 @@ async function deposit(cur) {
 async function snapshot() {
   const mint = pk(COIN), mi = await conn.getAccountInfo(mint)
   if (!mi) throw new Error('coin mint not found')
-  const dec = mi.data[44], min = MIN_HOLD * 10n ** BigInt(dec)
+  const dec = mi.data[44]
+  let minTok = MIN_HOLD, price = null
+  try {
+    const j = await (await fetch(`https://lite-api.jup.ag/price/v3?ids=${COIN}`, { signal: AbortSignal.timeout(10_000) })).json()
+    price = Number(j?.[COIN]?.usdPrice)
+    if (!(price > 0)) throw new Error('no price')
+    S.lastPrice = price
+  } catch { price = S.lastPrice || null }
+  if (price) minTok = BigInt(Math.ceil(MIN_USD / price))
+  const min = minTok * 10n ** BigInt(dec)
   const accts = await conn.getProgramAccounts(mi.owner, { filters: [{ memcmp: { offset: 0, bytes: mint.toBase58() } }], dataSlice: { offset: 32, length: 40 } })
   const by = {}
   for (const a of accts) {
@@ -144,7 +155,7 @@ async function snapshot() {
   }
   const cur = {}
   for (const [o, v] of Object.entries(by)) if (v >= min) cur[o] = v.toString()
-  return { t: now(), holders: cur, accounts: accts.length }
+  return { t: now(), holders: cur, accounts: accts.length, minTokens: minTok.toString(), price }
 }
 
 async function allocate(cur, snap, inflow) {
@@ -229,27 +240,41 @@ function publish(cur, extra) {
   renameSync(PUB + '.tmp', PUB)
 }
 
-async function cycle() {
+const getCur = async () => { const cur = await W.getCurrency(conn, pk(CURRENCY)); if (!cur.backingMint.equals(W.WSOL)) throw new Error('holder payouts need a SOL-backed currency'); return cur }
+let last = {}
+// prepare (5 min before): collect fees + melt, snapshot holders, allocate pro rata. pay: send it.
+async function prepare(payAt) {
   if (existsSync(HALT)) return log('HALT file present, skipping cycle')
-  const cur = await W.getCurrency(conn, pk(CURRENCY))
-  if (!cur.backingMint.equals(W.WSOL)) throw new Error('holder payouts need a SOL-backed currency')
+  const cur = await getCur()
   await resolvePending()
   await crank(cur)
   const inflow = await deposit(cur)
   const snap = await snapshot()
   const a = await allocate(cur, snap, inflow)
   S.prev = snap; S.cycles++; save()
-  await payout(cur)
-  publish(cur, { holders: Object.keys(snap.holders).length, eligible: a.eligible, lastCycle: now() })
+  log('snapshot', Object.keys(snap.holders).length, 'holders >=', snap.minTokens, 'coins ($' + MIN_USD + ')', a.eligible, 'eligible; paying at', new Date(payAt).toISOString().slice(11, 19))
+  last = { holders: Object.keys(snap.holders).length, eligible: a.eligible, minTokens: snap.minTokens, minUsd: MIN_USD, price: snap.price, lastSnapshot: now(), nextPay: Math.floor(payAt / 1000) }
+  publish(cur, last)
 }
+async function pay() {
+  if (existsSync(HALT)) return log('HALT file present, skipping payout')
+  const cur = await getCur()
+  await resolvePending()
+  await payout(cur)
+  last = { ...last, lastCycle: now(), nextPay: Math.floor(nextPay(Date.now() + 1000) / 1000) }
+  publish(cur, last)
+}
+function nextPay(from) { const d = new Date(from); d.setUTCMinutes(PAY_MINUTE, 0, 0); if (d.getTime() <= from) d.setUTCHours(d.getUTCHours() + 1); return d.getTime() }
 
 if (!COIN || !CURRENCY) { console.log('set HOLDERS_COIN and HOLDERS_CURRENCY in .env; engine wallet:', ENGINE.publicKey.toBase58()); process.exit(1) }
 log('holder payouts', { engine: ENGINE.publicKey.toBase58(), coin: COIN, currency: CURRENCY, cycle: CYCLE })
 const once = process.argv.includes('--once')
+// no timeout race: each step finishes before the next starts (RPC calls and sends are bounded)
 for (;;) {
-  const t0 = Date.now()
-  // no timeout race: a cycle must finish before the next starts (RPC calls and sends are bounded)
-  try { await cycle() } catch (e) { log('cycle error:', e.message) }
+  const T = once ? Date.now() : nextPay(Date.now() + 1000)
+  if (!once) await sleep(Math.max(0, T - LEAD_SEC * 1000 - Date.now()))
+  try { await prepare(T) } catch (e) { log('prepare error:', e.message) }
+  if (!once) await sleep(Math.max(0, T - Date.now()))
+  try { await pay() } catch (e) { log('pay error:', e.message) }
   if (once) process.exit(0)
-  await sleep(Math.max(10_000, CYCLE * 1000 - (Date.now() - t0)))
 }

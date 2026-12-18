@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;box-sizing:border-box}body{background:#0a0a09;font-family:'Geist Mono',monospace;color:#e8e4da}
+#c{position:relative;width:1600px;height:900px;overflow:hidden;background:#0a0a09}
+#c::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,transparent 1px 3px)}
+.t{position:absolute;white-space:nowrap}canvas{position:absolute;image-rendering:pixelated}
+.k{color:#8a857a}.o{color:#f7931a}
+</style></head><body><div id="c">
+<canvas id="w" style="left:110px;top:110px"></canvas>
+<div class="t k" style="left:200px;top:118px;font-size:22px;letter-spacing:.12em">$WORGL HOLDER PAYOUT  /  HOUR ONE</div>
+<div class="t" style="left:102px;top:230px;font-size:210px;font-weight:700;letter-spacing:-.05em;line-height:1">43.8 <span class="o">SOL</span></div>
+<div class="t" style="left:112px;top:470px;font-size:34px;color:#bdb8ad">paid to 379 holders. No claiming. No staking.</div>
+<div class="t" style="left:112px;top:640px;font-size:21px;line-height:1.9;color:#bdb8ad;white-space:pre"><span class="k">holders   </span> 70%   <span class="k">  every hour, pro rata</span><br><span class="k">forum     </span> 20%   <span class="k">  writers, by readers</span><br><span class="k">treasury  </span> 10%</div>
+<div class="t k" style="left:1488px;top:790px;font-size:21px;transform:translateX(-100%)">worgl.fun</div>
+</div><script>
+const W=["XXX.......XXX","XXX.......XXX",".XXX..X..XXX.",".XXX.XXX.XXX.",".XXXXXXXXXXX.","..XXXX.XXXX..","..XXX...XXX..","...X.....X..."]
+const cv=document.getElementById('w'),px=5,s=2;cv.width=13*px*s;cv.height=8*px*s;cv.style.width=13*px+'px';cv.style.height=8*px+'px'
+const g=cv.getContext('2d');g.scale(s,s);g.fillStyle='#f7931a'
+W.forEach((r,y)=>[...r].forEach((c,x)=>{if(c==='X')g.fillRect(x*px,y*px,px,px)}))
+</script></body></html>
