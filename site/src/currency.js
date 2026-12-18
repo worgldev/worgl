@@ -48,7 +48,7 @@ function render() {
         </div></div></div>` : ''}
     </div>
     <div class="box">
-      <div class="bh"><span>1 ${esc(c.symbol)} =</span><span class="dim">${esc(c.backing)}</span></div>
+      <div class="bh"><span>price: 1 ${esc(c.symbol)} =</span><span class="dim">${esc(c.backing)}, falling slowly</span></div>
       <div class="bb">
         <div class="big btc" id="perShare" style="font-size:clamp(20px,2.6vw,28px)">…</div>
         <div style="border-top:1px dashed var(--line2);margin:14px 0 12px"></div>
@@ -144,8 +144,9 @@ function tick() {
   const per = Math.exp((C.rateBps / 10_000) * ((Date.now() / 1000 - C.initTs) / 31_556_736))
   $('#perShare').textContent = per.toFixed(12)
   if (bal) {
-    $('#mine').textContent = C.backing === 'USDC' ? '$' + live().toLocaleString('en-US', { minimumFractionDigits: 9, maximumFractionDigits: 9 }) : live().toFixed(9) + ' SOL'
-    $('#mineSub').textContent = BigInt(bal.shares) > 0n ? `Your ${C.symbol}, melting live.` : `You don't hold any ${C.symbol} yet.`
+    const units = Number(bal.shares) / 10 ** C.decimals
+    $('#mine').textContent = units.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + ' ' + C.symbol
+    $('#mineSub').textContent = BigInt(bal.shares) > 0n ? `worth ${C.backing === 'USDC' ? '$' + live().toFixed(6) : live().toFixed(9) + ' SOL'}, melting live. Cash out any time for ${C.backing}.` : `You don't hold any ${C.symbol} yet.`
   }
   requestAnimationFrame(tick)
 }

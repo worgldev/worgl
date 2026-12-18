@@ -14,10 +14,26 @@ const write = (f, o) => { writeFileSync(f + '.tmp', JSON.stringify(o)); renameSy
 const sol = (v, d = 2) => (Number(v) / 1e9).toFixed(d)
 const today = () => new Date().toISOString().slice(0, 10)
 
-async function xPost(S, text) {
+import { createRequire } from 'module'
+// a fresh graphic per post, rendered from the payout template with the real numbers
+async function graphic(kicker, big, line) {
+  try {
+    const { chromium } = createRequire(import.meta.url)('/root/Downloads/_grab/node_modules/playwright')
+    const esc = (x) => String(x).replace(/[<>&]/g, '')
+    let h = readFileSync(`${C.root}brand/launch/x/paid/paid.html`, 'utf8')
+    h = h.replace('$WORGL HOLDER PAYOUT  /  HOUR ONE', esc(kicker)).replace('43.8 <span class="o">SOL</span>', `${esc(big)} <span class="o">SOL</span>`).replace('paid to 379 holders. No claiming. No staking.', esc(line))
+    const f = `${C.data}/x-graphic.html`, out = `${C.data}/x-graphic.png`
+    writeFileSync(f, h)
+    const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 2 })
+    await p.goto('file://' + f, { waitUntil: 'networkidle' }); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(300)
+    await (await p.$('#c')).screenshot({ path: out }); await b.close()
+    return out
+  } catch (e) { log('graphic', e.message); return null }
+}
+async function xPost(S, text, img) {
   if (!hasKeys() || E.X_AUTOPOST === 'off') return null
   S.xcount ||= {}; if ((S.xcount[today()] || 0) >= DAILY_MAX) { log('x daily cap reached'); return null }
-  const t = await tweet(text); S.xcount[today()] = (S.xcount[today()] || 0) + 1; log('x', t.url); return t
+  const t = await tweet(text, { image: img || undefined }); S.xcount[today()] = (S.xcount[today()] || 0) + 1; log('x', t.url); return t
 }
 
 async function tick() {
@@ -34,7 +50,7 @@ async function tick() {
       write(ST, S)
     } catch (e) { log('forum', e.message) }
     if (Number(r.value) >= MIN) {
-      try { await xPost(S, `$WORGL holder payout #${n}\n\n${sol(r.value)} SOL paid to ${r.holders} holders, ${when} UTC.\n\nNo claiming. Hold $10+ and get paid every hour.\n\nsolscan.io/tx/${r.sigs[0]}\n\nworgl.fun/payouts`) } catch (e) { log('x', e.message) }
+      try { await xPost(S, `$WORGL holder payout #${n}\n\n${sol(r.value)} SOL paid to ${r.holders} holders, ${when} UTC.\n\nNo claiming. Hold $10+ and get paid every hour.\n\nsolscan.io/tx/${r.sigs[0]}\n\nworgl.fun/payouts`, await graphic(`$WORGL HOLDER PAYOUT  /  ROUND ${n}`, sol(r.value), `paid to ${r.holders} holders at ${when} UTC. No claiming.`)) } catch (e) { log('x', e.message) }
       write(ST, S)
     }
   }
@@ -46,7 +62,7 @@ async function tick() {
     S.recap = d; write(ST, S)
     if (rs.length) {
       const v = rs.reduce((a, r) => a + Number(r.value), 0)
-      try { await xPost(S, `$WORGL holders, ${y}:\n\n${(v / 1e9).toFixed(2)} SOL paid in ${rs.length} hourly payouts.\n${sol(P.totals.paidValue)} SOL paid to ${P.holdersPaid} holders since launch.\n\nworgl.fun/payouts\n\nCA: ${CA}`) } catch (e) { log('x', e.message) }
+      try { await xPost(S, `$WORGL holders, ${y}:\n\n${(v / 1e9).toFixed(2)} SOL paid in ${rs.length} hourly payouts.\n${sol(P.totals.paidValue)} SOL paid to ${P.holdersPaid} holders since launch.\n\nworgl.fun/payouts\n\nCA: ${CA}`, await graphic(`$WORGL HOLDERS  /  ${y}`, (v / 1e9).toFixed(2), `paid in ${rs.length} hourly payouts. ${sol(P.totals.paidValue)} SOL since launch.`)) } catch (e) { log('x', e.message) }
       write(ST, S)
     }
   }
