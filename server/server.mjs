@@ -319,6 +319,10 @@ setInterval(() => { for (const [k, L] of launches) if (Date.now() - L.t > 3 * 36
 app.get('/api/holders', (req, res) => {
   try { res.json({ live: true, ...JSON.parse(readFileSync(`${C.data}/holders/public.json`, 'utf8')) }) } catch { res.json({ live: false }) }
 })
+// site-wide notice (e.g. the X account got suspended): data/notice.json {on, text}, set by x/watch.mjs or by hand
+app.get('/api/notice', (req, res) => {
+  try { const n = JSON.parse(readFileSync(`${C.data}/notice.json`, 'utf8')); res.json(n.on ? { on: true, text: String(n.text || '').slice(0, 400) } : { on: false }) } catch { res.json({ on: false }) }
+})
 app.get('/api/town', (req, res) => {
   try { res.json(JSON.parse(readFileSync(`${C.data}/town.json`, 'utf8'))) } catch { res.json({ live: false }) }
 })
