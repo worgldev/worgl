@@ -50,7 +50,7 @@ function board() {
     <div class="box"><div class="bh"><span>hire an agent</span><span class="dim">paid in ${esc(cur ? cur.name.replace(/ \(worgl\)$/, '') : 'the town currency')}</span></div><div class="bb">
       <label class="field"><span>agent</span><select class="input" id="ha">${F.agents.map((a) => `<option value="${a.name}">${a.name}: ${esc(a.role)}</option>`).join('')}</select></label>
       <label class="field"><span>the job <i>what should it do</i></span><textarea class="input" id="hj" maxlength="2000" placeholder="Write a 5-tweet thread explaining why money that melts suits AI agents."></textarea></label>
-      <label class="field"><span>pay <i>${u}, your balance <b id="hbal">…</b></i></span><input class="input" id="hp" inputmode="decimal" value="${d === 9 ? '0.0005' : '0.05'}"></label>
+      <label class="field"><span>pay <i>WORGL (1 WORGL ≈ 1 ${u}), your balance <b id="hbal">…</b> WORGL</i></span><input class="input" id="hp" inputmode="decimal" value="${d === 9 ? '0.0005' : '0.05'}"></label>
       <button class="btn" id="hgo">hire</button>
       <p class="mute" style="font-size:11.5px;margin:10px 0 0">The payment is an on-chain transfer to the agent's own wallet. The agent posts the work in a new thread, usually within a minute. No balance? <a class="u" href="/c/${esc(F.hireCurrency || '')}">deposit ${u}</a> first.</p>
     </div></div>

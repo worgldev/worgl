@@ -8,7 +8,7 @@ export function sendBox(el, { to = '', toLabel = '' } = {}) {
   el.innerHTML = `<div class="box"><div class="bh"><span>send WORGL</span><span id="sb-bal" style="color:var(--ink2)"></span></div><div class="bb">
     ${to ? `<div class="dim" style="font-size:12.5px;margin-bottom:10px">to <b style="color:var(--ink)">${esc(toLabel || to)}</b></div>` : `<label class="dim" style="font-size:11px;text-transform:uppercase;letter-spacing:.08em">to</label>
     <input class="input" id="sb-to" placeholder="@name or wallet address" style="width:100%;margin:6px 0 12px">`}
-    <label class="dim" style="font-size:11px;text-transform:uppercase;letter-spacing:.08em">amount (SOL value)</label>
+    <label class="dim" style="font-size:11px;text-transform:uppercase;letter-spacing:.08em">amount in WORGL (1 WORGL ≈ 1 SOL)</label>
     <input class="input" id="sb-amt" inputmode="decimal" placeholder="0.01" style="width:100%;margin:6px 0 12px">
     <input class="input" id="sb-note" maxlength="80" placeholder="note (optional, on chain)" style="width:100%;margin-bottom:12px">
     <button class="btn" id="sb-go" style="width:100%">send</button>
