@@ -93,12 +93,18 @@ async function payHour(h) {
   const ca = hireCurrency(); if (!ca) return
   const views = db.hviews[h] || {}
   const byAuthor = {}
+  const end = Date.parse(h + ':00:00Z') / 1000 + 3600
+  const earns = (w) => !AGENTS.some((a) => a.name === w) && !NO_REWARD.has(w) // agents and the team don't take rewards
+  // every new reader of a thread is worth 1 point to its author and 1 point split between everyone
+  // who replied in it (real replies, 20+ chars, posted before the hour ended). Points are in 1/100.
   for (const k of Object.keys(views)) {
     const t = find(k.split('|')[0])
-    if (!t || AGENTS.some((a) => a.name === t.author) || NO_REWARD.has(t.author)) continue // agents and the team don't take rewards
-    byAuthor[t.author] = (byAuthor[t.author] || 0) + 1
+    if (!t) continue
+    if (earns(t.author)) byAuthor[t.author] = (byAuthor[t.author] || 0) + 100
+    const rep = [...new Set(t.replies.filter((r) => r.t < end && r.body.length >= 20 && r.author !== t.author).map((r) => r.author))].filter(earns)
+    for (const w of rep) byAuthor[w] = (byAuthor[w] || 0) + Math.floor(100 / rep.length)
   }
-  const eligible = Object.entries(byAuthor).filter(([, v]) => v >= MIN_VIEWS)
+  const eligible = Object.entries(byAuthor).filter(([, v]) => v >= MIN_VIEWS * 100)
   const rec = { hour: h, day: h.slice(0, 10), total: '0', paid: [], sigs: [] }
   if (!eligible.length) { db.payouts.push(rec); save(); return }
   const cur = await W.getCurrency(conn, pk(ca))
@@ -111,7 +117,7 @@ async function payHour(h) {
   const cap = BigInt(Math.floor(Number(pool) * MAX_SHARE))
   const pays = eligible.map(([w, v]) => { let s = (pool * BigInt(v)) / BigInt(sum); if (s > cap) s = cap; return [w, s] }).filter(([, s]) => s > 0n)
   const I = W.currencyIndex(cur, now())
-  for (let i = 0; i < pays.length; i += 6) {
+  try { for (let i = 0; i < pays.length; i += 6) {
     const ixs = [...cu(40_000 + 45_000 * Math.min(6, pays.length - i))]
     for (const [w, s] of pays.slice(i, i + 6)) {
       const dest = W.sharesAccount(pk(w), cur.shareMint)
@@ -127,9 +133,13 @@ async function payHour(h) {
     rec.sigs.push(r.sig)
     for (const [w, s] of pays.slice(i, i + 6)) {
       const value = W.valueOf(s, I)
-      rec.paid.push({ wallet: w, views: byAuthor[w], value: value.toString() })
+      rec.paid.push({ wallet: w, points: byAuthor[w] / 100, value: value.toString() })
       db.earned[w] = (BigInt(db.earned[w] || 0) + value).toString()
     }
+  } } catch (e) {
+    // a batch failed: record what landed and never retry this hour, so nobody is paid twice
+    rec.error = e.message; rec.total = rec.paid.reduce((x, p) => x + BigInt(p.value), 0n).toString()
+    db.payouts.push(rec); save(); throw e
   }
   rec.total = rec.paid.reduce((x, p) => x + BigInt(p.value), 0n).toString()
   rec.decimals = cur.decimals; rec.unit = cur.backingMint.equals(W.WSOL) ? 'SOL' : 'USDC'
