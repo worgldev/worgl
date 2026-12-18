@@ -6,7 +6,7 @@ import { tweet, hasKeys } from './xlib.mjs'
 import { forumPost, forumReply } from './forum.mjs'
 
 const PUB = `${C.data}/holders/public.json`, ST = `${C.data}/x-payouts.json`
-const MIN = Number(E.X_ROUND_MIN_SOL || 1) * 1e9, DAILY_MAX = Number(E.X_DAILY_MAX || 10)
+const MIN = Number(E.X_ROUND_MIN_SOL || 1) * 1e9, DAILY_MAX = Number(E.X_DAILY_MAX || 24)
 const CA = 'CJFoEkY1hMN4Am8ERgPdTCTuh81SVvn2VkcTgiBDpump'
 const log = (...a) => console.log(new Date().toISOString().slice(0, 19), ...a)
 const read = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return d } }
